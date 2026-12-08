@@ -54,14 +54,15 @@ You need Node 18 or newer.
 
 ```bash
 npm install
-npm run build      # bundles src/ into game.js
+npm run build      # bundles src/ into game.js, then stamps index.html's links
+npm run stamp      # re-stamps only, after a change to style.css alone
 npm run watch      # rebuilds on save (with a sourcemap)
 npm run serve      # serves the folder at http://localhost:8080
 npm run routes     # regenerates and validates the routes after editing routes-def.js
 npm run preview    # bundles the character turnaround (open tools/preview/turnaround.html, ?look=a..d, ?pose=climb)
 ```
 
-Commit the rebuilt `game.js` along with your changes. GitHub Pages serves it directly.
+Commit the rebuilt `game.js` and `index.html` along with your changes. GitHub Pages serves them directly. The build tags the links to `style.css` and `game.js` with a hash of their contents (`style.css?v=…`). Without the tag, a phone can pair a new page with an old cached stylesheet and draw the HUD wrong.
 
 ```
 index.html, style.css, game.js, fonts/   the deployed game
