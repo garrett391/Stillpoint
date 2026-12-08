@@ -144,6 +144,16 @@ function basisQuat(x, y, z, q) {
 }
 const UP = new THREE.Vector3(0, 1, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
+// Foot turn-out, in radians from pointing straight into the wall: the turn
+// when the knee says nothing, the share of the shin's turn a foot follows, and
+// the range a foot stays within.
+const FOOT_YAW_REST = 0.75, FOOT_FOLLOW = 0.8, FOOT_YAW_MIN = -0.1, FOOT_YAW_MAX = 1.15;
+// How far a heel may rise about the toe when the leg is at full stretch.
+const FOOT_LIFT_MAX = 0.8;
+// How far a knee may turn about the hip to ankle line to clear the wall: a
+// little past square to the side.
+const KNEE_TURN_MAX = 1.75;
+const _fs = new THREE.Vector3();
 
 export class ClimberModel {
   constructor(lookId = 'a') {
@@ -457,49 +467,158 @@ export class ClimberModel {
     this.ankles = [new THREE.Vector3(), new THREE.Vector3()];
     this.curl = [0.3, 0.3];
     this._headM = new THREE.Matrix4();
-    this._kneePoles = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    this._kneeBlend = new THREE.Vector3();
+    this._kneeV = Array.from({ length: 5 }, () => new THREE.Vector3());
+    this._kneeWay = [1, 1];
+    this.footDirs = [new THREE.Vector3(), new THREE.Vector3()];
+    this._plant = [1, 1];
+    this._fv = Array.from({ length: 6 }, () => new THREE.Vector3());
+  }
+
+  // A foot points the way its knee points. The shin carries the foot: at rest
+  // the foot sits square across the front of the shin, so a knee over the
+  // foot points the toe into the wall and a knee opened to the side stands the
+  // foot on its inside edge. The shin turns the foot back toward the wall a
+  // little, so a frog's feet open wide but never lie flat along the wall. The
+  // toe stays on its contact and the heel swings around it, keeping the sole
+  // level; a foot off the wall hangs with its toe dropped (`plant` 0).
+  //
+  // The turn is read from a knee placed for a heel at the rest turn, then the
+  // knee is placed again for the turned heel, bending the same way round.
+  // Reading the turn from the knee it then moves would let each push the
+  // other.
+  // Writes knee, ankle and the foot's forward direction (heel to toe).
+  placeLeg(hip, f, side, X, Y, Z, wallZ, plant, knee, ankle, fwd) {
+    const S = this.S;
+    const [inw, lat, front, kneeOff, toward, target] = this._fv;
+    // level directions into the wall and out to this foot's side. The wall's
+    // slope is taken across half a metre, so a toe crossing a seam between
+    // two flat panels turns the foot smoothly.
+    if (wallZ) {
+      const w = 0.25;
+      inw.set((wallZ(f.toe.x + w, f.toe.y) - wallZ(f.toe.x - w, f.toe.y)) / (2 * w), 0, -1);
+    } else {
+      inw.set(-f.n.x, 0, -f.n.z);
+      if (inw.lengthSq() < 1e-6) inw.set(-Z.x, 0, -Z.z);
+    }
+    inw.normalize();
+    lat.set(-inw.z, 0, inw.x).multiplyScalar(side);
+    const up = (0.09 - 0.035 * plant) * S;
+    const heel = (yaw, lift = 0) => {
+      // turned out, the foot stands on the ball of its inside edge, so the
+      // heel comes in a little and the foot's centre line moves off the wall.
+      // `lift` raises the heel about the toe, onto tiptoe.
+      const sn = Math.sin(yaw), c = Math.cos(yaw), s = Math.max(0, sn);
+      const along = (0.125 + 0.021 * plant - 0.016 * s) * S;
+      const len = Math.hypot(along, up), pitch = Math.atan2(up, along) + lift;
+      const back = len * Math.cos(pitch), rise = len * Math.sin(pitch);
+      const edge = 0.03 * s * S;
+      fwd.copy(inw).multiplyScalar(c).addScaledVector(lat, sn);
+      target.copy(f.toe).addScaledVector(fwd, -back).addScaledVector(UP, rise)
+        .addScaledVector(lat, edge * c).addScaledVector(inw, -edge * sn);
+      fwd.multiplyScalar(back).addScaledVector(UP, -rise).normalize();
+    };
+    heel(FOOT_YAW_REST);
+    this.placeKnee(hip, target, side, X, Y, Z, wallZ, knee, ankle);
+    // the front of the shin: across it, on the side the knee bends toward
+    let yaw = FOOT_YAW_REST;
+    toward.subVectors(ankle, hip).normalize();
+    kneeOff.subVectors(knee, hip);
+    kneeOff.addScaledVector(toward, -kneeOff.dot(toward));
+    const off = kneeOff.length();
+    if (off > 1e-5) {
+      front.copy(toward).multiplyScalar(off).addScaledVector(kneeOff, _fs.subVectors(ankle, knee).dot(toward) / off);
+      const hx = front.dot(lat), hz = front.dot(inw), hl = Math.hypot(hx, hz);
+      // trust the shin only while its front is fairly level and faces the
+      // wall more than away from it; elsewhere ease back to the rest turn
+      const trust = clamp((hl / (front.length() || 1) - 0.15) / 0.25, 0, 1) * clamp((hz / (hl || 1) + 0.35) / 0.45, 0, 1);
+      yaw = clamp(FOOT_YAW_REST + (Math.atan2(hx, hz) * FOOT_FOLLOW - FOOT_YAW_REST) * trust, FOOT_YAW_MIN, FOOT_YAW_MAX);
+    }
+    // a heel past the leg's reach first swings round the toe toward the hip,
+    // then rises onto tiptoe, each only as far as the leg needs, so the toe
+    // stays on its hold
+    const reach = this.thigh + this.shin - 2e-3;
+    const far = () => target.distanceTo(hip) > reach;
+    const edgeOf = (set) => {
+      let lo = 0, hi = 1;
+      for (let it = 0; it < 10; it++) {
+        const t = (lo + hi) / 2;
+        set(t);
+        if (far()) lo = t; else hi = t;
+      }
+      return hi;
+    };
+    let lift = 0;
+    heel(yaw);
+    if (far()) {
+      toward.subVectors(f.toe, hip);
+      const near = clamp(Math.atan2(toward.dot(lat), toward.dot(inw)), FOOT_YAW_MIN, FOOT_YAW_MAX);
+      heel(near);
+      if (!far()) yaw += (near - yaw) * edgeOf((t) => heel(yaw + (near - yaw) * t));
+      else {
+        yaw = near;
+        heel(yaw, FOOT_LIFT_MAX);
+        lift = far() ? FOOT_LIFT_MAX : FOOT_LIFT_MAX * edgeOf((t) => heel(yaw, FOOT_LIFT_MAX * t));
+      }
+      heel(yaw, lift);
+    }
+    this.placeKnee(hip, target, side, X, Y, Z, wallZ, knee, ankle, true);
   }
 
   // Knees bend forward, toward the wall (-Z is the front of the body), and open
-  // a little outward. When a high foot would push the knee into the wall, the
-  // knee rises over the foot, then opens out to the side, the way a climber
-  // steps high or frogs. Each fallback pole is blended in only as far as it
-  // takes to clear the wall, so the knee moves smoothly and never flips.
-  // `wallZ(x, y)` is the wall surface depth; without it there is nothing to
-  // clear.
+  // a little outward. When that would push the knee into the wall, the knee
+  // turns about the line from hip to ankle, the one way it can move without
+  // moving the foot, only as far as it takes to clear the wall: a low foot's
+  // knee opens out to the side, the way a climber frogs, and a high foot's
+  // knee rises over the foot, the way a climber steps high. `wallZ(x, y)` is
+  // the wall surface depth; without it there is nothing to clear.
   //
-  // A pole only counts across the leg: whatever part of it runs along the hip
-  // to ankle line drops out. So the rising pole is mostly up, not out: for a
-  // foot high and wide, "out" lies along the leg, and what remained of it used
-  // to tip the knee under the foot, with the shin pointing up to the hold.
-  placeKnee(hip, ankle, side, X, Y, Z, wallZ, knee, end) {
-    const poles = this._kneePoles;
-    poles[0].copy(X).multiplyScalar(side * 0.55).addScaledVector(Z, -1).addScaledVector(Y, 0.2);
-    poles[1].copy(X).multiplyScalar(side * 0.35).addScaledVector(Y, 1).addScaledVector(Z, -0.25);
-    poles[2].copy(X).multiplyScalar(side).addScaledVector(Y, 0.5).addScaledVector(Z, 0.1);
-    poles[3].copy(X).multiplyScalar(side * 0.5).addScaledVector(Y, 0.4).addScaledVector(Z, 0.6);
-    const solve = (pole) => twoBone(hip, ankle, this.thigh, this.shin, pole, knee, end);
-    solve(poles[0]);
+  // On a flat wall, turning from the front toward the side or the top only
+  // takes the knee further from the wall, so the turn that just clears it
+  // moves smoothly with the hip and foot. Knees used to try four set
+  // directions in turn, and a step between two that brought the knee back
+  // toward the wall could throw it half a metre from one frame to the next.
+  placeKnee(hip, ankle, side, X, Y, Z, wallZ, knee, end, keepWay = false) {
+    const [pole, axis, front, turn, centre] = this._kneeV;
+    pole.copy(X).multiplyScalar(side * 0.55).addScaledVector(Z, -1).addScaledVector(Y, 0.2);
+    twoBone(hip, ankle, this.thigh, this.shin, pole, knee, end);
     if (!wallZ) return;
     const minClear = 0.085 * this.S;
     const clear = () => knee.z - wallZ(knee.x, knee.y);
     if (clear() >= minClear) return;
-    const blend = this._kneeBlend;
-    for (let k = 1; k < poles.length; k++) {
-      solve(poles[k]);
-      if (clear() < minClear) continue;
-      // poles[k - 1] is too close and poles[k] is clear: find the edge between
-      let lo = 0, hi = 1;
-      for (let it = 0; it < 10; it++) {
-        const t = (lo + hi) / 2;
-        solve(blend.lerpVectors(poles[k - 1], poles[k], t));
-        if (clear() >= minClear) hi = t; else lo = t;
-      }
-      solve(blend.lerpVectors(poles[k - 1], poles[k], hi));
-      return;
+    // the circle the knee can lie on
+    axis.subVectors(end, hip).normalize();
+    centre.copy(hip).addScaledVector(axis, front.subVectors(knee, hip).dot(axis));
+    front.subVectors(knee, centre);
+    const r = front.length();
+    if (r < 1e-5) return;
+    front.divideScalar(r);
+    // a foot below the hip turns its knee out, one at the hip turns it up.
+    // Where the two pull opposite ways, around a leg folded tight beside
+    // the hip, the knee keeps to the way it turned last; `keepWay` keeps it
+    // whatever the pull.
+    const high = clamp(((end.x - hip.x) * Y.x + (end.y - hip.y) * Y.y + (end.z - hip.z) * Y.z) / (0.25 * this.S) + 1, 0, 1);
+    turn.crossVectors(axis, front).normalize();
+    const pull = turn.dot(pole.copy(X).multiplyScalar(side * (1 - high)).addScaledVector(Y, high));
+    const leg = side < 0 ? 0 : 1;
+    if (!keepWay && Math.abs(pull) > 0.15) this._kneeWay[leg] = Math.sign(pull);
+    if (this._kneeWay[leg] < 0) turn.negate();
+    const at = (a) => knee.copy(centre).addScaledVector(front, r * Math.cos(a)).addScaledVector(turn, r * Math.sin(a));
+    // the first turn that clears, then the edge just before it
+    let lo = 0, hi = -1;
+    for (let k = 1; k <= 12; k++) {
+      const a = (KNEE_TURN_MAX * k) / 12;
+      at(a);
+      if (clear() >= minClear) { hi = a; break; }
+      lo = a;
     }
-    // even the widest knee is tight: it stays on the last pole
+    // even turned all the way, the knee is tight: it stays there
+    if (hi < 0) { at(KNEE_TURN_MAX); return; }
+    for (let it = 0; it < 10; it++) {
+      const a = (lo + hi) / 2;
+      at(a);
+      if (clear() >= minClear) hi = a; else lo = a;
+    }
+    at(hi);
   }
 
   tieIn(out) {
@@ -580,11 +699,18 @@ export class ClimberModel {
       const side = i === 0 ? -1 : 1;
       const f = pose.feet[i];
       const hp = this.hips[i].copy(this.hipLocal[i]).applyMatrix4(this.pelvisG.matrix);
+      const F = this.footDirs[i];
       if (pose.kneePole) {
+        // a set pose (standing, sitting) places its own ankles
         pole.copy(pose.kneePole).x *= side;
         twoBone(hp, f.ankle, this.thigh, this.shin, pole, this.knees[i], this.ankles[i]);
+        F.subVectors(f.toe, this.ankles[i]);
+        if (F.lengthSq() < 1e-6) F.set(0, -0.3, -1);
+        F.normalize();
       } else {
-        this.placeKnee(hp, f.ankle, side, X, Y, Z, pose.wallZ, this.knees[i], this.ankles[i]);
+        // a foot settles onto the wall, or lets its toe drop, over a moment
+        this._plant[i] += ((f.attached || f.reaching ? 1 : 0) - this._plant[i]) * Math.min(1, dt * 10);
+        this.placeLeg(hp, f, side, X, Y, Z, pose.wallZ, this._plant[i], this.knees[i], this.ankles[i], F);
       }
       this.legs[i].update(hp, this.knees[i], this.ankles[i], Z);
       // leg loop around the upper thigh, riser strap up to the belt
@@ -600,11 +726,8 @@ export class ClimberModel {
       const rlen = end.length() || 1e-3;
       riser.quaternion.setFromUnitVectors(AXIS_Y, end.divideScalar(rlen));
       riser.scale.set(1, rlen, 1);
-      // shoe: forward axis from the ankle toward the toe
+      // shoe: forward axis from the heel toward the toe
       const shoe = this.shoes[i];
-      const F = tmp.subVectors(f.toe, this.ankles[i]);
-      if (F.lengthSq() < 1e-6) F.set(0, -0.3, -1);
-      F.normalize();
       const Fy = tmp2.set(0, 1, 0).addScaledVector(F, -F.y).normalize();
       const Fz = mid.copy(F).negate();
       const Fx = end.crossVectors(Fy, Fz).normalize();

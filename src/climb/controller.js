@@ -2,7 +2,7 @@
 // settling toward its pose, limb motion arcs, grip, chalk, slips.
 import * as THREE from 'three';
 import {
-  LIMBS, isHand, sideOf, otherHand, contactPoint, ankleFromToe, tryMove, solvePose, contactsFor, gripRate,
+  LIMBS, isHand, sideOf, otherHand, contactPoint, tryMove, solvePose, contactsFor, gripRate,
 } from './body.js';
 import { clamp, easeInOut, damp } from '../core/util.js';
 
@@ -31,7 +31,7 @@ export class ClimberController {
       pelvis: new THREE.Vector3(), pelvisUp: new THREE.Vector3(0, 1, 0), chestUp: new THREE.Vector3(0, 1, 0),
       back: this.back, twist: 0, breath: 0, look: this.focus, wallZ: (x, y) => this.wall.z(x, y),
       hands: [0, 1].map(() => ({ p: new THREE.Vector3(), n: new THREE.Vector3(0, 0, 1), attached: true, reaching: false })),
-      feet: [0, 1].map(() => ({ toe: new THREE.Vector3(), ankle: new THREE.Vector3(), n: new THREE.Vector3(0, 0, 1), attached: true })),
+      feet: [0, 1].map(() => ({ toe: new THREE.Vector3(), n: new THREE.Vector3(0, 0, 1), attached: true, reaching: false })),
     };
     this.reset();
   }
@@ -481,14 +481,9 @@ export class ClimberController {
       o.p.copy(e.p); o.n.copy(e.n); o.attached = e.attached; o.reaching = !!e.anim;
     }
     for (const l of ['LF', 'RF']) {
+      // the renderer sets the heel from the toe, to follow the knee
       const e = this.eff[l], o = P.feet[LIMB_INDEX[l]];
-      o.toe.copy(e.p); o.n.copy(e.n); o.attached = e.attached;
-      if (e.attached || e.anim) {
-        const a = ankleFromToe(d, e.p, e.attached ? e.n : this.back, sideOf(l));
-        o.ankle.set(a.x, a.y, a.z);
-      } else {
-        o.ankle.copy(e.p).add(this._v2.set(0, 0.06, 0.12));
-      }
+      o.toe.copy(e.p); o.n.copy(e.n); o.attached = e.attached; o.reaching = !!e.anim;
     }
   }
 

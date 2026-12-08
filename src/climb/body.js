@@ -63,8 +63,9 @@ export function contactPoint(limb, hold, shared) {
   };
 }
 
-// Ankle target from a toe contact: the heel sits out from the wall, a little
-// up, and turned outward the way a climber stands on an inside edge.
+// Where the reach model puts the ankle for a toe contact: out from the wall,
+// a little up and a little to the foot's side. It only measures how far a leg
+// must reach; the drawn foot sets its own heel to follow the knee.
 export function ankleFromToe(dims, toe, n, side = 0) {
   return {
     x: toe.x + n.x * dims.ankleOut + side * dims.ankleTurn,
