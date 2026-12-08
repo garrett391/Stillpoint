@@ -357,7 +357,7 @@ function onClimbEvent(type, d) {
     }
     case 'chalkDip': audio.chalk(); chalkFX.emit(d.pos, 6, 0.8); break;
     case 'chalkDone': chalkFX.emit(d.pos, 3, 0.4); break;
-    case 'slip': audio.slip(LOOKS[G.modelLook]?.voice); ui.toast('The rope catches you. Breathe.', 3200); selectLimb(null); break;
+    case 'slip': audio.slip(); ui.toast('The rope catches you. Breathe.', 3200); selectLimb(null); break;
     case 'top': finishRoute(); break;
   }
 }

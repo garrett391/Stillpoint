@@ -12,12 +12,10 @@ export const LOOKS = {
   a: {
     scale: 1.0, skin: '#d8b196', top: '#6d7050', topStyle: 'tank', bottom: '#47484b', bottomStyle: 'crop',
     hair: '#4a3427', hairStyle: 'pony', limb: 1.0, shoulders: 1.0, hips: 1.0, waist: 1.0, chest: 1.0,
-    voice: 'f',
   },
   b: {
     scale: 1.06, skin: '#d2aa8c', top: '#c8bca4', topStyle: 'tee', bottom: '#676648', bottomStyle: 'shorts',
     hair: '#3b2a20', hairStyle: 'short', limb: 1.1, shoulders: 1.09, hips: 0.93, waist: 1.08, chest: 0.3,
-    voice: 'm',
   },
   // background people in the gym
   c: {
