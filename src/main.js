@@ -1,8 +1,8 @@
 // Stillpoint — entry point: renderer, scene, state machine, input, camera.
 import * as THREE from 'three';
 import { Pipeline, captureEnvironment } from './render/pipeline.js';
-import { makeGymWall, makeCragWall } from './climb/walls.js';
-import { ROUTES, PALETTE, routeById, nextRoute } from './climb/routes-def.js';
+import { makeGymWall, makeCragWall, makeCanyonWall } from './climb/walls.js';
+import { ROUTES, PALETTE, routeById, nextRoute, gradeLevel } from './climb/routes-def.js';
 import { ROUTE_DATA } from './climb/routes-data.js';
 import { makeDims, LIMBS, isHand } from './climb/body.js';
 import { ClimberController } from './climb/controller.js';
@@ -10,6 +10,7 @@ import { ClimberModel, LOOKS } from './render/character.js';
 import { buildHoldsMesh, buildTape, buildHoldDecals } from './render/holds.js';
 import { buildGym, buildAutoBelay, ROOM } from './render/gym.js';
 import { buildCrag } from './render/crag.js';
+import { buildCanyon } from './render/canyon.js';
 import { ChalkFX, Strand, Rings } from './render/fx.js';
 import { SoundScape } from './audio/audio.js';
 import { UI } from './ui/ui.js';
@@ -82,7 +83,7 @@ audio.sound = store.data.sound;
 audio.music = store.data.music;
 
 // ------------------------------------------------------------------ world
-const walls = { gym: makeGymWall(7), crag: makeCragWall(31) };
+const walls = { gym: makeGymWall(7), crag: makeCragWall(31), canyon: makeCanyonWall(53) };
 const envs = {};
 const fxRoot = new THREE.Group();
 fxRoot.userData.noAO = true;
@@ -93,7 +94,7 @@ const rings = new Rings(fxRoot);
 function ensureEnv(loc) {
   if (envs[loc]) return envs[loc];
   const wall = walls[loc];
-  const E = loc === 'gym' ? buildGym(wall) : buildCrag(wall);
+  const E = (loc === 'gym' ? buildGym : loc === 'crag' ? buildCrag : buildCanyon)(wall);
   E.loc = loc;
   const lightDir = E.env.sun.dir;
   if (loc === 'gym') {
@@ -112,8 +113,8 @@ function ensureEnv(loc) {
     }
     E.people = makeGymPeople(E, wall);
   } else {
-    E.group.add(buildHoldsMesh(ROUTE_DATA.decor.crag, { colorOf: E.rockColor, rock: true, chalk: 0, seed: 6, material: E.rockMaterial }));
-    for (const def of ROUTES.filter((r) => r.loc === 'crag')) {
+    E.group.add(buildHoldsMesh(ROUTE_DATA.decor[loc], { colorOf: E.rockColor, rock: true, chalk: 0, seed: 6, material: E.rockMaterial }));
+    for (const def of ROUTES.filter((r) => r.loc === loc)) {
       const d = ROUTE_DATA.routes[def.id];
       E.group.add(buildHoldsMesh(d.holds, { colorOf: E.rockColor, rock: true, chalk: 0.7, seed: def.seed, material: E.rockMaterial }));
       E.group.add(buildHoldDecals(d.holds, { lightDir, chalk: 0.6, shadow: 0.2, seed: def.seed }));
@@ -292,7 +293,7 @@ function loadRoute(id, { preview = true, keepState = false } = {}) {
   mark('climb');
   ui.show(null);
   ui.hud(true);
-  if (preview) { G.state = 'preview'; G.previewT = 0; ui.toast(`${def.name} · ${def.grade}`, 3200); }
+  if (preview) { G.state = 'preview'; G.previewT = 0; ui.toast(`${def.name} · ${gradeLevel(def.grade)} ${def.grade}`, 3200); }
   else startClimb();
 }
 
@@ -674,6 +675,8 @@ function frame() {
   const rawDt = clock.getDelta();
   const dt = Math.min(rawDt, 1 / 20);
   const C = G.C;
+  // the start page is an opaque painting: nothing behind it needs drawing
+  if (G.state === 'title' && !firstFrame) { updateCamera(Math.min(rawDt, 1 / 20)); return; }
   const running = G.state !== 'paused';
 
   if (running && C) {
@@ -755,13 +758,24 @@ function boot() {
     loadRoute(store.data.last || '1-1', { keepState: true });
     toMenu();
   } else {
+    // The start page is painted at once; the 3D scene is built behind it
+    // once that has reached the screen.
     G.state = 'title';
-    loadRoute(store.data.last || '1-1', { keepState: true });
     ui.show('title');
     ui.hud(false);
+    ui.loaded();
+    requestAnimationFrame(() => setTimeout(() => {
+      try {
+        loadRoute(store.data.last || '1-1', { keepState: true });
+        start();
+      } catch (e) { console.error(e); ui.fatal('Something went wrong starting Stillpoint.'); }
+    }, 0));
+    return;
   }
+  start();
+}
+function start() {
   // camera starts somewhere sensible
-  const C = G.C;
   updateCamera(0);
   camState.pos.copy(desiredPos);
   camState.look.copy(desiredLook);
@@ -773,6 +787,7 @@ window.stillpoint = {
   get state() { return G.state; },
   get C() { return G.C; },
   G, loadRoute, camera, toScreen, camState, renderer,
+  snapCamera() { updateCamera(0); camState.pos.copy(desiredPos); camState.look.copy(desiredLook); },
   autoStep() {
     const C = G.C;
     if (G.state !== 'climb' || C.isBusy()) return null;

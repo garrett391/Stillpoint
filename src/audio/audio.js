@@ -131,6 +131,42 @@ export class SoundScape {
       s.start();
       srcs.push(s);
       g.gain.setTargetAtTime(0.09, ctx.currentTime, 1.5);
+    } else if (this.env === 'canyon') {
+      // an evening breeze, lower and slower than the lake's
+      const s = ctx.createBufferSource();
+      s.buffer = this.noise; s.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 300; f.Q.value = 0.6;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.05;
+      const lg = ctx.createGain(); lg.gain.value = 120;
+      lfo.connect(lg); lg.connect(f.frequency);
+      const wg = ctx.createGain(); wg.gain.value = 0.035;
+      const lfo2 = ctx.createOscillator(); lfo2.frequency.value = 0.033;
+      const lg2 = ctx.createGain(); lg2.gain.value = 0.02;
+      lfo2.connect(lg2); lg2.connect(wg.gain);
+      s.connect(f); f.connect(wg); wg.connect(g);
+      s.start(); lfo.start(); lfo2.start();
+      srcs.push(s, lfo, lfo2);
+      // crickets: a high tone, pulsed fast, in slow bursts; two of them, either side
+      for (const [freq, pulse, burst, pan] of [[4350, 26, 0.9, -0.5], [4780, 31, 0.71, 0.45]]) {
+        const o = ctx.createOscillator(); o.frequency.value = freq;
+        const a = ctx.createGain(); a.gain.value = 0.5;
+        const fast = ctx.createOscillator(); fast.type = 'square'; fast.frequency.value = pulse;
+        const fg = ctx.createGain(); fg.gain.value = 0.5;
+        fast.connect(fg); fg.connect(a.gain);
+        const b = ctx.createGain(); b.gain.value = 0.5;
+        const slow = ctx.createOscillator(); slow.type = 'square'; slow.frequency.value = burst;
+        const sg = ctx.createGain(); sg.gain.value = 0.5;
+        slow.connect(sg); sg.connect(b.gain);
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = 4;
+        const lvl = ctx.createGain(); lvl.gain.value = 0.0035;
+        o.connect(a); a.connect(b); b.connect(bp); bp.connect(lvl);
+        let node = lvl;
+        if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; lvl.connect(p); node = p; }
+        node.connect(g);
+        o.start(); fast.start(); slow.start();
+        srcs.push(o, fast, slow);
+      }
+      g.gain.setTargetAtTime(1.0, ctx.currentTime, 1.5);
     } else {
       const s = ctx.createBufferSource();
       s.buffer = this.noise; s.loop = true;
@@ -164,6 +200,9 @@ export class SoundScape {
         if (Math.random() < 0.6) this.thud(0.02 + Math.random() * 0.02, 70);
         else this.click(0.008);
         this.nextAmb = t + 6 + Math.random() * 12;
+      } else if (this.env === 'canyon') {
+        this.wren();
+        this.nextAmb = t + 14 + Math.random() * 18;
       } else {
         this.bird();
         this.nextAmb = t + 3 + Math.random() * 8;
@@ -289,6 +328,34 @@ export class SoundScape {
       o.connect(g); node.connect(this.amb);
       const v = ctx.createGain(); v.gain.value = 0.4; node.connect(v); v.connect(this.verb);
       o.start(t); o.stop(t + 0.13);
+    }
+  }
+
+  // A canyon wren's song: clear whistled notes tumbling down the scale,
+  // quickening, then slowing at the bottom.
+  wren() {
+    if (!this.ctx || !this.sound) return;
+    const ctx = this.ctx;
+    const n = 8 + Math.floor(Math.random() * 4);
+    const pan = Math.random() * 1.4 - 0.7;
+    let t = ctx.currentTime + 0.05, f = 3600 + Math.random() * 400;
+    for (let i = 0; i < n; i++) {
+      const k = i / (n - 1);
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(f * 1.04, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.94, t + 0.085);
+      const g = ctx.createGain();
+      const vol = 0.011 * (1 - 0.35 * k);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      let node = g;
+      if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); node = p; }
+      o.connect(g); node.connect(this.amb);
+      const v = ctx.createGain(); v.gain.value = 0.6; node.connect(v); v.connect(this.verb);
+      o.start(t); o.stop(t + 0.12);
+      t += 0.13 - 0.03 * Math.sin(Math.PI * k) + (k > 0.8 ? 0.06 : 0);
+      f *= 0.915;
     }
   }
 

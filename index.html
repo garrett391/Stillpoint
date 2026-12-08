@@ -11,7 +11,7 @@
   <title>Stillpoint</title>
   <meta name="claude:search" content="Stillpoint is a calm 3D rock climbing game for phone and desktop. You tap holds to move one hand or foot at a time up routes in a sunlit indoor climbing gym and on a granite slab above a lake. Soft architectural lighting, muted earth tones and colourful holds, with a quiet synthesised soundscape." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8e3db'/%3E%3Cpath d='M6 23 L13 13 L16.5 17.5 L19.5 14 L26 23' fill='none' stroke='%233b3834' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=42df79f2" />
+  <link rel="stylesheet" href="style.css?v=db4dc80d" />
 </head>
 <body>
   <div id="app">
@@ -48,10 +48,12 @@
 
     <!-- Title -->
     <section id="title" class="screen">
-      <div class="title-wrap">
+      <div class="title-top">
         <svg class="mark big" viewBox="0 0 40 28" aria-hidden="true"><path d="M3 24 L15 8 L21 15.5 L25.5 10.5 L37 24" /></svg>
         <h1>STILLPOINT</h1>
         <p class="sub">a climbing game about presence</p>
+      </div>
+      <div class="title-bottom">
         <button id="beginBtn" class="pill">Begin</button>
         <p class="fine">Sound on, if you can. Headphones are nice.</p>
       </div>
@@ -77,6 +79,7 @@
             <li>The ring around the Chalk button is your grip. Big holds and good footing let it recover. Small holds and dangling feet drain it.</li>
             <li>Tap Chalk to top it up before it runs out. If it empties, the rope catches you and you go back a couple of moves.</li>
             <li>Match both hands on the taped top hold to finish. Drag to look around, pinch or scroll to zoom.</li>
+            <li>The numbers are climbing grades. 5.6 is easy, and the bigger the number after the dot, the harder the climb: 5.9, then 5.10a, 5.10b and up.</li>
           </ul>
         </details>
         <footer class="toggles">
@@ -126,6 +129,6 @@
     <div id="loading"><span>STILLPOINT</span></div>
     <noscript>Stillpoint needs JavaScript and WebGL.</noscript>
   </div>
-  <script src="game.js?v=9b25b95a"></script>
+  <script src="game.js?v=cd0ba6cc"></script>
 </body>
 </html>

@@ -301,6 +301,7 @@ export function buildCrag(wall) {
     g.setIndex(idx);
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, fog: true }));
+    m.userData.noAO = true;
     group.add(m);
   };
   ridge(3200, 260, 520, '#a3aeb3', 9);
@@ -324,6 +325,7 @@ export function buildCrag(wall) {
     }),
   );
   sky.frustumCulled = false;
+  sky.userData.noAO = true; // the AO pass would otherwise shade the sky itself
   group.add(sky);
   const cloudTex = canvasTexture(256, 128, (ctx, w, h) => {
     const rnd = mulberry32(3);
@@ -341,6 +343,7 @@ export function buildCrag(wall) {
     const a = -2.8 + crnd() * 2.6;
     s.position.set(Math.cos(a) * 2600, 380 + crnd() * 420, Math.sin(a) * 2600);
     s.scale.set(1400 + crnd() * 900, 500, 1);
+    s.userData.noAO = true;
     group.add(s);
     clouds.push({ s, a, sp: 0.002 + crnd() * 0.003 });
   }
@@ -353,6 +356,7 @@ export function buildCrag(wall) {
   for (let i = 0; i < 4; i++) {
     const b = new THREE.Mesh(birdGeo, birdMat);
     b.scale.setScalar(0.9);
+    b.userData.noAO = true;
     group.add(b);
     birds.push({ b, r: 26 + i * 9, h: 22 + i * 4, sp: 0.07 + i * 0.015, ph: i * 1.7, c: new THREE.Vector3(-70 - i * 10, 0, -50 - i * 6) });
   }

@@ -2,7 +2,7 @@
 
 A quiet climbing game about presence. Tap a hold, feel the weight settle, solve the route one hold at a time.
 
-Built with three.js. Almost everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the holds, the chalk, the room tone and the music. The one exception is the climber's voice when they fall, a handful of short recorded clips in `audio/`.
+Built with three.js. Almost everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the sandstone canyon, the painted landscape on the start page, the holds, the chalk, the room tone and the music. The one exception is the climber's voice when they fall, a handful of short recorded clips in `audio/`.
 
 ## Put it on GitHub Pages
 
@@ -33,13 +33,19 @@ Reach hints (thin rings around the holds you can reach) can be turned off in the
 
 | | Route | Grade | |
 |---|---|---|---|
-| The Gym | 1-1 First Light | 5.6 | big holds, a warm-up |
-| | 1-2 Settle | 5.8 | |
-| | 1-3 Quiet Hands | 5.9 | edges, slopers, pinches |
-| | 1-4 Small Hours | 5.10a | crimps; chalk matters |
-| Lakeside | 2-1 Lakeside | 5.8 | granite slab |
-| | 2-2 Long Shadow | 5.9 | |
-| | 2-3 Stillwater | 5.10b | |
+| The Gym | 1-1 First Light | Easy 5.6 | big holds, a warm-up |
+| | 1-2 Settle | Medium 5.8 | |
+| | 1-3 Quiet Hands | Medium 5.9 | edges, slopers, pinches |
+| | 1-4 Small Hours | Hard 5.10a | crimps; chalk matters |
+| Lakeside | 2-1 Lakeside | Medium 5.8 | granite slab, morning |
+| | 2-2 Long Shadow | Medium 5.9 | |
+| | 2-3 Stillwater | Hard 5.10b | |
+| Red Canyon | 3-1 Warm Stone | Easy 5.7 | sandstone at sunset |
+| | 3-2 Ember | Medium 5.9 | pockets and breaks |
+| | 3-3 Afterglow | Hard 5.10a | |
+| | 3-4 Last Light | Very hard 5.10c | the longest climb; chalk often |
+
+The numbers are the Yosemite grades climbers use: the bigger the number after the dot, the harder (5.9, then 5.10a, 5.10b…). The word beside each one says the same thing in plain terms.
 
 Every route is generated at build time by walking a virtual climber up the wall. A hold is only placed where both climbers can actually reach it, so every route is known to be climbable.
 
@@ -72,12 +78,13 @@ src/climb/body.js      the body model: reach, settling pose, grip
 src/climb/controller.js  limb motion, chalk, slips, reach hints
 src/climb/generate.js  build-time route generator and validator
 src/climb/routes-def.js  route names, grades, colours, difficulty
-src/climb/walls.js     gym and crag wall surfaces
+src/climb/walls.js     gym, crag and canyon wall surfaces
 src/render/pipeline.js   frame pipeline: ambient occlusion, tone mapping, light captured from the scene
 src/render/textures.js   generated surfaces: wood, concrete, grit, weave
-src/render/            climber, holds, gym, crag, chalk and rope
+src/render/            climber, holds, gym, crag, canyon, chalk and rope
 src/audio/audio.js     synthesised sound and music; plays the voice clips
 src/ui/ui.js           HUD and menus
+src/ui/vista.js        the painted landscape behind the start page
 tools/                 route generator and a character turnaround preview
 ```
 

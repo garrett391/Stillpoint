@@ -11,9 +11,11 @@ export const PALETTE = {
   chalk: '#e9e4da',
 };
 
+// `dot`: the colour of an outdoor route in the list (indoor routes use their tape)
 export const LOCATIONS = [
   { id: 'gym', name: 'The Gym', sub: 'Indoor · morning light' },
-  { id: 'crag', name: 'Lakeside', sub: 'Outdoor · granite slab' },
+  { id: 'crag', name: 'Lakeside', sub: 'Outdoor · granite slab', dot: '#b8ab93' },
+  { id: 'canyon', name: 'Red Canyon', sub: 'Outdoor · sandstone at sunset', dot: '#c98f68' },
 ];
 
 const H = { jug: 0, edge: 0, crimp: 0, sloper: 0, pinch: 0, pocket: 0 };
@@ -55,6 +57,26 @@ export const ROUTES = [
     x: 8.6, top: 10.6, stepMin: 0.44, stepMax: 0.64, lateral: 0.5, wander: 0.6, wanderFreq: 0.5,
     footGap: 1.45, holds: mix({ jug: 0.1, edge: 0.3, crimp: 0.3, sloper: 0.15, pocket: 0.15 }), extras: 7,
   },
+  {
+    id: '3-1', pump: 0.95, loc: 'canyon', name: 'Warm Stone', grade: '5.7', color: 'ochre', seed: 3107,
+    x: 0.7, top: 7.9, stepMin: 0.34, stepMax: 0.52, lateral: 0.32, wander: 0.3, wanderFreq: 0.6,
+    footGap: 1.32, holds: mix({ jug: 0.7, edge: 0.3 }), extras: 5,
+  },
+  {
+    id: '3-2', pump: 1.2, loc: 'canyon', name: 'Ember', grade: '5.9', color: 'ochre', seed: 3211,
+    x: 4.6, top: 9.4, stepMin: 0.4, stepMax: 0.6, lateral: 0.42, wander: 0.45, wanderFreq: 0.5,
+    footGap: 1.40, holds: mix({ jug: 0.25, edge: 0.4, pocket: 0.2, sloper: 0.15 }), extras: 6,
+  },
+  {
+    id: '3-3', pump: 1.35, loc: 'canyon', name: 'Afterglow', grade: '5.10a', color: 'ochre', seed: 3307,
+    x: 8.6, top: 10.2, stepMin: 0.42, stepMax: 0.62, lateral: 0.46, wander: 0.5, wanderFreq: 0.45,
+    footGap: 1.42, holds: mix({ jug: 0.15, edge: 0.35, crimp: 0.2, pocket: 0.2, sloper: 0.1 }), extras: 6,
+  },
+  {
+    id: '3-4', pump: 1.5, loc: 'canyon', name: 'Last Light', grade: '5.10c', color: 'ochre', seed: 3413,
+    x: 12.6, top: 10.8, stepMin: 0.46, stepMax: 0.66, lateral: 0.52, wander: 0.6, wanderFreq: 0.5,
+    footGap: 1.48, holds: mix({ jug: 0.08, edge: 0.3, crimp: 0.32, sloper: 0.15, pocket: 0.15 }), extras: 7,
+  },
 ];
 
 // A background route the gym regular climbs up and down on.
@@ -63,6 +85,16 @@ export const NPC_ROUTE = {
   x: 8.7, top: 6.6, stepMin: 0.34, stepMax: 0.5, lateral: 0.3, wander: 0.2, wanderFreq: 0.6,
   footGap: 1.30, holds: mix({ jug: 0.6, edge: 0.4 }), extras: 3,
 };
+
+// Grades are the Yosemite scale climbers use: 5.6 is easy, and the higher the
+// number after the dot (then the letter, a to d) the harder. A plain word for
+// each, for anyone who hasn't met the numbers.
+export function gradeLevel(grade) {
+  const m = /^5\.(\d+)([a-d]?)$/.exec(grade || '');
+  if (!m) return '';
+  const n = +m[1] + (m[2] ? 'abcd'.indexOf(m[2]) * 0.25 : 0);
+  return n <= 7 ? 'Easy' : n < 10 ? 'Medium' : n <= 10.25 ? 'Hard' : 'Very hard';
+}
 
 export const routeById = (id) => ROUTES.find((r) => r.id === id);
 // the route after this one, or null after the last

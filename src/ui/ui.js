@@ -1,7 +1,8 @@
 // DOM side: HUD (route, timer, route line, limb figure, chalk + grip ring),
 // menus, toasts. Thin typography, quiet surfaces, no flashing.
-import { ROUTES, LOCATIONS, PALETTE } from '../climb/routes-def.js';
+import { ROUTES, LOCATIONS, PALETTE, gradeLevel } from '../climb/routes-def.js';
 import { formatTime } from '../core/util.js';
+import { Vista } from './vista.js';
 
 const $ = (id) => document.getElementById(id);
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -22,6 +23,7 @@ export class UI {
     this.buildFigure();
     this.buildRouteLine();
     this.buildGrip();
+    this.vista = new Vista($('title'));
     $('beginBtn').addEventListener('click', () => handlers.begin());
     $('pauseBtn').addEventListener('click', () => handlers.pause());
     $('resumeBtn').addEventListener('click', () => handlers.resume());
@@ -58,7 +60,17 @@ export class UI {
   }
 
   show(name) {
-    for (const s of this.screens) $(s).classList.toggle('hidden', s !== name);
+    for (const s of this.screens) if (s !== 'title') $(s).classList.toggle('hidden', s !== name);
+    const t = $('title');
+    if (name === 'title') {
+      clearTimeout(this.leaveT);
+      t.classList.remove('leaving', 'hidden');
+      this.vista.paint();
+    } else if (!t.classList.contains('hidden') && !t.classList.contains('leaving')) {
+      // the painting fades away, uncovering the 3D scene behind it
+      t.classList.add('leaving');
+      this.leaveT = setTimeout(() => t.classList.add('hidden'), 900);
+    }
   }
   hud(on) { $('hud').classList.toggle('hidden', !on); }
   loaded() { $('loading').classList.add('gone'); }
@@ -75,9 +87,9 @@ export class UI {
       for (const r of ROUTES.filter((x) => x.loc === loc.id)) {
         const b = document.createElement('button');
         b.className = 'route';
-        const color = r.loc === 'crag' ? '#b8ab93' : PALETTE[r.color];
+        const color = loc.dot || PALETTE[r.color];
         const t = best[r.id];
-        b.innerHTML = `<i class="dot" style="background:${color}"></i><span class="id">${r.id}</span><span>${r.name}</span><span class="grade">${r.grade}</span><span class="best ${t ? 'done' : ''}">${t ? formatTime(t) : ''}</span>`;
+        b.innerHTML = `<i class="dot" style="background:${color}"></i><span class="id">${r.id}</span><span>${r.name}</span><span class="grade"><span class="lvl">${gradeLevel(r.grade)}</span><span class="yds">${r.grade}</span></span><span class="best ${t ? 'done' : ''}">${t ? formatTime(t) : ''}</span>`;
         b.addEventListener('click', () => this.h.pick(r.id));
         list.appendChild(b);
       }

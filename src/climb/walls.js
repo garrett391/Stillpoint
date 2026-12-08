@@ -160,3 +160,65 @@ export function makeCragWall(seed = 31) {
   }
   return { kind: 'crag', z, normal, bounds, mesh, top: bounds.y1, joint: (x, y) => blocks(x, y).edge };
 }
+
+// ---------------------------------------------------------------- Canyon wall
+// Desert sandstone, laid down in beds. Each bed is a band of rock a metre or
+// so tall with a softly rounded face; the seams between beds weather back
+// into horizontal breaks, and the harder beds stand a little proud. The wall
+// is near vertical, leaning back a couple of degrees.
+export function makeCanyonWall(seed = 53) {
+  const n1 = makeNoise2D(seed), n2 = makeNoise2D(seed + 7), n3 = makeNoise2D(seed + 19);
+  const bounds = { x0: -2.6, x1: 15.6, y0: 0, y1: 12.6 };
+  const mesh = { x0: -7.5, x1: 22.5, y0: -1.2, y1: 15.2 };
+  const rnd = mulberry32(seed * 7 + 1);
+  const beds = [];
+  for (let y = -2; y < 18; ) {
+    const h = 0.55 + rnd() * 1.05;
+    beds.push({ y0: y, y1: y + h, p: (rnd() - 0.5) * 0.15, round: 0.025 + rnd() * 0.045, tone: rnd() });
+    y += h;
+  }
+  // beds aren't quite level: the boundaries wander gently along the wall
+  const warp = (x) => 0.16 * n2(x / 7, 0.5) + 0.04 * n2(x / 1.8, 3.3);
+  // which bed (x, y) is in, how far through it (0..1) and how far (m) to its nearer seam
+  // a lookup from height to bed, so the many calls per frame of mesh stay cheap
+  const LO = beds[0].y0, STEP = 0.01, idx = new Uint8Array(Math.ceil((beds[beds.length - 1].y1 - LO) / STEP) + 1);
+  for (let i = 0, k = 0; i < idx.length; i++) {
+    while (k < beds.length - 1 && LO + i * STEP >= beds[k].y1) k++;
+    idx[i] = k;
+  }
+  function bedAt(x, y) {
+    const wy = y - warp(x);
+    let k = idx[clamp(Math.floor((wy - LO) / STEP), 0, idx.length - 1)];
+    while (k < beds.length - 1 && wy >= beds[k].y1) k++;
+    while (k > 0 && wy < beds[k].y0) k--;
+    const b = beds[k], h = b.y1 - b.y0;
+    const t = clamp((wy - b.y0) / h, 0, 1);
+    return { k, b, t, d: Math.min(t, 1 - t) * h, up: t > 0.5 };
+  }
+  // how far each bed stands out, varying slowly along it
+  const proud = (k, x) => beds[k].p + 0.045 * n3(x / 2.6, k * 1.7);
+  function z(x, y) {
+    const { k, b, t, d, up } = bedAt(x, y);
+    // blend half-way to the neighbouring bed at the seam so the face stays continuous
+    const nb = clamp(k + (up ? 1 : -1), 0, beds.length - 1);
+    const s = clamp(d / 0.16, 0, 1);
+    const p = proud(k, x) + (proud(nb, x) - proud(k, x)) * 0.5 * (1 - s * s * (3 - 2 * s));
+    const bulge = b.round * Math.sin(Math.PI * t);
+    const g = clamp(d / 0.07, 0, 1);
+    const seam = -0.032 * (1 - g * g * (3 - 2 * g));
+    const big = 0.38 * fbm(n1, x / 6.5, y / 8, 3);
+    const fine = 0.012 * n3(x / 0.45, y / 0.5) + 0.005 * n3(x / 0.15, y / 0.17);
+    let roll = 0;
+    if (x < -2.3) roll -= (-2.3 - x) ** 2 * 0.95 + (-2.3 - x) * 0.3;
+    if (y > 12.3) roll -= (y - 12.3) ** 2 * 1.3;
+    return big + p + bulge + seam + fine - 0.035 * y + roll;
+  }
+  function normal(x, y) {
+    const e = 0.04;
+    const dzdx = (z(x + e, y) - z(x - e, y)) / (2 * e);
+    const dzdy = (z(x, y + e) - z(x, y - e)) / (2 * e);
+    const l = Math.hypot(dzdx, dzdy, 1);
+    return { x: -dzdx / l, y: -dzdy / l, z: 1 / l };
+  }
+  return { kind: 'canyon', z, normal, bounds, mesh, top: bounds.y1, bedAt };
+}
