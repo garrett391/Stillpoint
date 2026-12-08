@@ -457,6 +457,42 @@ export class ClimberModel {
     this.ankles = [new THREE.Vector3(), new THREE.Vector3()];
     this.curl = [0.3, 0.3];
     this._headM = new THREE.Matrix4();
+    this._kneePoles = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    this._kneeBlend = new THREE.Vector3();
+  }
+
+  // Knees bend forward, toward the wall (-Z is the front of the body), and open
+  // a little outward. When a high foot would push the knee into the wall, the
+  // knee turns out to the side instead, the way a climber frogs a high step.
+  // Each fallback pole is blended in only as far as it takes to clear the wall,
+  // so the knee moves smoothly and never flips. `wallZ(x, y)` is the wall
+  // surface depth; without it there is nothing to clear.
+  placeKnee(hip, ankle, side, X, Y, Z, wallZ, knee, end) {
+    const poles = this._kneePoles;
+    poles[0].copy(X).multiplyScalar(side * 0.55).addScaledVector(Z, -1).addScaledVector(Y, 0.2);
+    poles[1].copy(X).multiplyScalar(side).addScaledVector(Y, 0.3).addScaledVector(Z, -0.1);
+    poles[2].copy(X).multiplyScalar(side).addScaledVector(Y, 0.2).addScaledVector(Z, 0.4);
+    const solve = (pole) => twoBone(hip, ankle, this.thigh, this.shin, pole, knee, end);
+    solve(poles[0]);
+    if (!wallZ) return;
+    const minClear = 0.085 * this.S;
+    const clear = () => knee.z - wallZ(knee.x, knee.y);
+    if (clear() >= minClear) return;
+    const blend = this._kneeBlend;
+    for (let k = 1; k < poles.length; k++) {
+      solve(poles[k]);
+      if (clear() < minClear) continue;
+      // poles[k - 1] is too close and poles[k] is clear: find the edge between
+      let lo = 0, hi = 1;
+      for (let it = 0; it < 10; it++) {
+        const t = (lo + hi) / 2;
+        solve(blend.lerpVectors(poles[k - 1], poles[k], t));
+        if (clear() >= minClear) hi = t; else lo = t;
+      }
+      solve(blend.lerpVectors(poles[k - 1], poles[k], hi));
+      return;
+    }
+    // even the widest knee is tight: it stays on the last pole
   }
 
   tieIn(out) {
@@ -537,10 +573,12 @@ export class ClimberModel {
       const side = i === 0 ? -1 : 1;
       const f = pose.feet[i];
       const hp = this.hips[i].copy(this.hipLocal[i]).applyMatrix4(this.pelvisG.matrix);
-      // knees open outward and stay off the wall
-      pole.copy(X).multiplyScalar(side * 1.0).addScaledVector(Z, 0.55).addScaledVector(Y, 0.1);
-      if (pose.kneePole) pole.copy(pose.kneePole).x *= side;
-      twoBone(hp, f.ankle, this.thigh, this.shin, pole, this.knees[i], this.ankles[i]);
+      if (pose.kneePole) {
+        pole.copy(pose.kneePole).x *= side;
+        twoBone(hp, f.ankle, this.thigh, this.shin, pole, this.knees[i], this.ankles[i]);
+      } else {
+        this.placeKnee(hp, f.ankle, side, X, Y, Z, pose.wallZ, this.knees[i], this.ankles[i]);
+      }
       this.legs[i].update(hp, this.knees[i], this.ankles[i], Z);
       // leg loop around the upper thigh, riser strap up to the belt
       const loop = this.legLoops[i];

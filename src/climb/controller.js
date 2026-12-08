@@ -29,7 +29,7 @@ export class ClimberController {
     this._v2 = new THREE.Vector3();
     this.pose = {
       pelvis: new THREE.Vector3(), pelvisUp: new THREE.Vector3(0, 1, 0), chestUp: new THREE.Vector3(0, 1, 0),
-      back: this.back, twist: 0, breath: 0, look: this.focus,
+      back: this.back, twist: 0, breath: 0, look: this.focus, wallZ: (x, y) => this.wall.z(x, y),
       hands: [0, 1].map(() => ({ p: new THREE.Vector3(), n: new THREE.Vector3(0, 0, 1), attached: true, reaching: false })),
       feet: [0, 1].map(() => ({ toe: new THREE.Vector3(), ankle: new THREE.Vector3(), n: new THREE.Vector3(0, 0, 1), attached: true })),
     };

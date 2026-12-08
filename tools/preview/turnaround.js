@@ -40,7 +40,7 @@ const stand = {
 };
 const climb = {
   pelvis: V(0.05, 1.02, 0.24), pelvisUp: V(-0.08, 1, 0.05).normalize(), chestUp: V(-0.12, 1, 0.12).normalize(),
-  back: V(0, 0, 1), twist: 0.1, breath: 0, look: V(0.3, 2.3, 0),
+  back: V(0, 0, 1), twist: 0.1, breath: 0, look: V(0.3, 2.3, 0), wallZ: () => 0,
   hands: [{ p: V(-0.22, 1.72, 0.07), n: V(0, 0, 1), attached: true }, { p: V(0.32, 2.12, 0.07), n: V(0, 0, 1), attached: true }],
   feet: [{ toe: V(-0.3, 0.42, 0.04), ankle: V(-0.36, 0.48, 0.16), n: V(0, 0, 1), attached: true }, { toe: V(0.28, 0.86, 0.04), ankle: V(0.35, 0.92, 0.16), n: V(0, 0, 1), attached: true }],
 };
