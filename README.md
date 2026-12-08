@@ -20,8 +20,8 @@ On iPhone, **Share → Add to Home Screen** runs it full screen.
 
 - **Tap a hold** to reach for it. The game picks the most natural hand or foot.
 - **Choose the limb yourself:** tap one of your hands or feet first (or the little figure, bottom left), then tap a hold. Keys: `Q` and `E` for hands, `A` and `D` for feet.
-- **Grip** is the ring around the figure. Big holds and good footing let it recover. Small holds, bent arms and dangling feet drain it.
-- **Chalk** (button bottom right, or `Space`) gives you back some grip. It takes a hand off the wall for a moment, so do it from a good hold.
+- **Grip** is the ring around the Chalk button, bottom right. Big holds and good footing let it recover. Small holds, bent arms and dangling feet drain it.
+- **Chalk** (tap that button, or `Space`) tops the ring back up. It takes a hand off the wall for a moment, so do it from a good hold.
 - If your grip runs out, the rope catches you and you go back a couple of moves. Nothing is counted against you.
 - **Finish** by matching both hands on the taped top hold. Tapping the top hold when one hand is already on it matches.
 - **Drag** to look around. **Pinch** or **scroll** to zoom. `Esc` pauses and `R` restarts.

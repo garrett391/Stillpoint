@@ -1,4 +1,4 @@
-// DOM side: HUD (route, timer, route line, limb figure + grip ring, chalk),
+// DOM side: HUD (route, timer, route line, limb figure, chalk + grip ring),
 // menus, toasts. Thin typography, quiet surfaces, no flashing.
 import { ROUTES, LOCATIONS, PALETTE } from '../climb/routes-def.js';
 import { formatTime } from '../core/util.js';
@@ -21,6 +21,7 @@ export class UI {
     this.lastGrip = -1;
     this.buildFigure();
     this.buildRouteLine();
+    this.buildGrip();
     $('beginBtn').addEventListener('click', () => handlers.begin());
     $('pauseBtn').addEventListener('click', () => handlers.pause());
     $('resumeBtn').addEventListener('click', () => handlers.resume());
@@ -103,11 +104,9 @@ export class UI {
       end.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.h.selectLimb(l); });
       this.fig.limbs[l] = { line, dot, end };
     }
-    this.gripLen = 2 * Math.PI * 55;
-    $('gripRing').setAttribute('stroke-dasharray', `${this.gripLen} ${this.gripLen}`);
   }
 
-  // data: { pelvis:{x,y}, th, ends:{LH:{x,y,attached}}, selected, grip, dims }
+  // data: { pelvis:{x,y}, th, ends:{LH:{x,y,attached}}, selected, dims }
   updateFigure(d) {
     const S = 37, cx = 60, cy = 72;
     const px = (x) => cx + (x - d.pelvis.x) * S;
@@ -136,13 +135,6 @@ export class UI {
       f.dot.setAttribute('class', 'dot' + (sel ? ' sel' : e.attached ? '' : ' free'));
       f.end.setAttribute('class', 'end' + (sel ? ' sel' : ''));
     }
-    const g = Math.round(d.grip * 200) / 200;
-    if (g !== this.lastGrip) {
-      this.lastGrip = g;
-      const ring = $('gripRing');
-      ring.setAttribute('stroke-dashoffset', (this.gripLen * (1 - g)).toFixed(1));
-      ring.classList.toggle('low', g < 0.3);
-    }
   }
 
   // ----------------------------------------------------------- route line
@@ -164,10 +156,24 @@ export class UI {
     const t = formatTime(timer);
     if (t !== this.lastTimer) { $('hudTimer').textContent = t; this.lastTimer = t; }
   }
-  chalkState(nudge, dim) {
+  // ----------------------------------------------------------- chalk + grip
+  // The grip ring is the rim of the chalk button: the countdown sits on the
+  // thing that tops it up.
+  buildGrip() {
+    this.gripRing = $('gripRing');
+    this.gripLen = 2 * Math.PI * Number(this.gripRing.getAttribute('r'));
+    this.gripRing.setAttribute('stroke-dasharray', `${this.gripLen} ${this.gripLen}`);
+  }
+  chalkState({ grip, nudge, dim }) {
     const b = $('chalkBtn');
     b.classList.toggle('nudge', nudge);
     b.classList.toggle('dim', dim);
+    const g = Math.round(grip * 200) / 200;
+    if (g !== this.lastGrip) {
+      this.lastGrip = g;
+      this.gripRing.setAttribute('stroke-dashoffset', (this.gripLen * (1 - g)).toFixed(1));
+      this.gripRing.classList.toggle('low', g < 0.3);
+    }
   }
 
   toast(msg, ms = 2600) {

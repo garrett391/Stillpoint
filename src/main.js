@@ -365,8 +365,8 @@ function onClimbEvent(type, d) {
 function tutorialAfterMove(moves) {
   const s = store.data;
   if (s.tut === 1 && moves >= 3) { ui.toast('To choose a limb yourself, tap a hand or foot first — or the little figure.', 5200); s.tut = 2; store.save(); }
-  else if (s.tut === 2 && moves >= 8) { ui.toast('The ring is your grip. Big holds and good feet let it recover.', 5200); s.tut = 3; store.save(); }
-  else if (s.tut === 3 && moves >= 13) { ui.toast('Chalk up when it runs low. Drag to look around.', 5200); s.tut = 4; store.save(); }
+  else if (s.tut === 2 && moves >= 8) { ui.toast('The ring around Chalk is your grip. Big holds and good feet let it recover.', 5200); s.tut = 3; store.save(); }
+  else if (s.tut === 3 && moves >= 13) { ui.toast('Tap Chalk to top the ring up before it runs out. Drag to look around.', 5200); s.tut = 4; store.save(); }
 }
 
 function finishRoute() {
@@ -664,9 +664,9 @@ function frame() {
     const B = C.body;
     const ends = {};
     for (const l of LIMBS) ends[l] = { x: C.eff[l].p.x, y: C.eff[l].p.y, attached: C.eff[l].attached };
-    ui.updateFigure({ pelvis: { x: B.x, y: B.y }, th: B.th, ends, selected: G.selected, grip: C.grip, dims: C.dims });
+    ui.updateFigure({ pelvis: { x: B.x, y: B.y }, th: B.th, ends, selected: G.selected, dims: C.dims });
     ui.updateProgress(C.progress(), G.timer);
-    ui.chalkState(C.grip < 0.45 && !C.isBusy(), C.isBusy() || C.mode !== 'climb');
+    ui.chalkState({ grip: C.grip, nudge: C.grip < 0.45 && !C.isBusy(), dim: C.isBusy() || C.mode !== 'climb' });
     if (G.state === 'climb' && C.grip < 0.5 && C.gripRateNow < -0.01 && !G.lowWarned) {
       G.lowWarned = true;
       ui.toast('Grip is fading. Find a bigger hold, get your feet on, or chalk up.', 3800);

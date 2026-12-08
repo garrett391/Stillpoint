@@ -75,9 +75,7 @@ svg { display: block; }
 .hud-r .flag { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linejoin: round; }
 .hud-bl { position: absolute; left: calc(10px + var(--safe-l)); bottom: calc(10px + var(--safe-b)); }
 #figure { width: 124px; height: 124px; touch-action: none; }
-.grip-track { fill: rgba(244, 240, 234, 0.6); stroke: rgba(58, 55, 51, 0.1); stroke-width: 1.5; }
-.grip-ring { fill: none; stroke: var(--ink); stroke-width: 1.75; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 60px 60px; transition: stroke 1.2s ease; }
-.grip-ring.low { stroke: var(--low); }
+.fig-disc { fill: rgba(244, 240, 234, 0.6); stroke: rgba(58, 55, 51, 0.1); stroke-width: 1.5; }
 #figBody line { stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; }
 #figBody .head { fill: var(--ink); }
 #figBody .end { fill: rgba(255, 255, 255, 0.0); stroke: rgba(58, 55, 51, 0.0); stroke-width: 1.4; }
@@ -85,15 +83,26 @@ svg { display: block; }
 #figBody .end.sel { fill: rgba(198, 154, 67, 0.25); stroke: var(--accent); }
 #figBody .dot.sel { fill: var(--accent); }
 #figBody .dot.free { fill: var(--paper-solid); stroke: var(--ink); stroke-width: 1.2; }
+/* Chalk button. Its rim is the grip ring: it drains on poor holds, refills on
+   good ones, and chalking tops it up, so the countdown sits on what fixes it. */
 .hud-br {
   position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(18px + var(--safe-b));
-  width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 1px;
-  font-size: 11px; letter-spacing: 0.08em; color: var(--ink-2); transition: opacity 0.4s;
+  width: 78px; height: 78px; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 1px;
+  font-size: 11px; letter-spacing: 0.08em; color: var(--ink-2); transition: background-color 0.8s ease;
 }
-.hud-br svg { width: 30px; height: 30px; }
-.hud-br path { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.hud-br.dim { opacity: 0.45; }
-.hud-br.nudge { box-shadow: 0 0 0 1.5px var(--accent), 0 8px 30px rgba(60, 50, 40, 0.07); }
+.hud-br .grip { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.grip-track { fill: none; stroke: rgba(58, 55, 51, 0.12); stroke-width: 2.5; }
+.grip-ring {
+  fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 36px 36px;
+  transition: stroke-dashoffset 0.35s ease-out, stroke 1.2s ease;
+}
+.grip-ring.low { stroke: var(--low); }
+.hud-br .icon { width: 30px; height: 30px; transition: opacity 0.4s; }
+.hud-br .icon path { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.hud-br span { transition: opacity 0.4s, color 0.8s; }
+.hud-br.dim .icon, .hud-br.dim span { opacity: 0.4; }
+.hud-br.nudge { background-color: rgba(246, 234, 212, 0.86); }
+.hud-br.nudge span { color: var(--ink); }
 #toast {
   position: absolute; left: 50%; bottom: calc(150px + var(--safe-b)); transform: translate(-50%, 6px);
   max-width: min(86vw, 420px); text-align: center; font-size: 14px; font-weight: 400; line-height: 1.45;
@@ -178,4 +187,4 @@ h1 { font-weight: 300; font-size: clamp(34px, 7vw, 64px); letter-spacing: 0.32em
   #figure { width: 112px; height: 112px; }
   .route { grid-template-columns: 14px 30px 1fr auto auto; gap: 8px; font-size: 14px; }
 }
-@media (prefers-reduced-motion: reduce) { .screen { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .screen { animation: none; } .grip-ring { transition: stroke 1.2s ease; } }
