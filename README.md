@@ -1,0 +1,81 @@
+# Stillpoint
+
+A quiet climbing game about presence. Tap a hold, feel the weight settle, solve the route one hold at a time.
+
+Built with three.js. Everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the holds, the chalk, the room tone and the music. There are no image or audio files to load, so the whole game is under 1 MB.
+
+## Put it on GitHub Pages
+
+The repo is ready to serve as is, with no build step on GitHub's side.
+
+1. Create a new repository on GitHub and upload everything in this folder (or `git push` it).
+2. In the repo, go to **Settings → Pages**.
+3. Under **Build and deployment**, choose **Deploy from a branch**, pick `main` and `/ (root)`, then click **Save**.
+
+After a minute the game is live at `https://<your-username>.github.io/<repo-name>/`. Open that link on your phone or desktop.
+
+On iPhone, **Share → Add to Home Screen** runs it full screen.
+
+## How to climb
+
+- **Tap a hold** to reach for it. The game picks the most natural hand or foot.
+- **Choose the limb yourself:** tap one of your hands or feet first (or the little figure, bottom left), then tap a hold. Keys: `Q` and `E` for hands, `A` and `D` for feet.
+- **Grip** is the ring around the figure. Big holds and good footing let it recover. Small holds, bent arms and dangling feet drain it.
+- **Chalk** (button bottom right, or `Space`) gives you back some grip. It takes a hand off the wall for a moment, so do it from a good hold.
+- If your grip runs out, the rope catches you and you go back a couple of moves.
+- **Finish** by matching both hands on the taped top hold. Tapping the top hold when one hand is already on it matches.
+- **Drag** to look around. **Pinch** or **scroll** to zoom. `Esc` pauses and `R` restarts.
+
+Reach hints (thin rings around the holds you can reach) can be turned off in the menu.
+
+## Routes
+
+| | Route | Grade | |
+|---|---|---|---|
+| The Gym | 1-1 First Light | 5.6 | big holds, a warm-up |
+| | 1-2 Settle | 5.8 | |
+| | 1-3 Quiet Hands | 5.9 | edges, slopers, pinches |
+| | 1-4 Small Hours | 5.10a | crimps; chalk matters |
+| Lakeside | 2-1 Lakeside | 5.8 | granite slab |
+| | 2-2 Long Shadow | 5.9 | |
+| | 2-3 Stillwater | 5.10b | |
+
+Every route is generated at build time by walking a virtual climber up the wall. A hold is only placed where both climbers can actually reach it, so every route is known to be climbable.
+
+## Handy URL options
+
+- `?route=2-1` jumps straight into a route. Add `&skip=1` to skip the route preview.
+- `?look=b` picks the second climber.
+
+## Changing things
+
+You need Node 18 or newer.
+
+```bash
+npm install
+npm run build      # bundles src/ into game.js
+npm run watch      # rebuilds on save (with a sourcemap)
+npm run serve      # serves the folder at http://localhost:8080
+npm run routes     # regenerates and validates the routes after editing routes-def.js
+```
+
+Commit the rebuilt `game.js` along with your changes. GitHub Pages serves it directly.
+
+```
+index.html, style.css, game.js, fonts/   the deployed game
+src/main.js            renderer, state, input, camera
+src/climb/body.js      the body model: reach, settling pose, grip
+src/climb/controller.js  limb motion, chalk, slips, reach hints
+src/climb/generate.js  build-time route generator and validator
+src/climb/routes-def.js  route names, grades, colours, difficulty
+src/climb/walls.js     gym and crag wall surfaces
+src/render/            climber, holds, gym, crag, chalk and rope
+src/audio/audio.js     synthesised sound and music
+src/ui/ui.js           HUD and menus
+tools/                 route generator and a character turnaround preview
+```
+
+## Credits
+
+- [three.js](https://threejs.org) (MIT licence), bundled into `game.js`.
+- [Inter](https://rsms.me/inter/) by Rasmus Andersson (SIL Open Font License 1.1). The licence is in `fonts/`.

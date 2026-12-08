@@ -1,0 +1,240 @@
+// The climbing body model. Pure JS (no three.js) so it can also run in Node to
+// generate and validate routes at build time.
+//
+// The body is reduced to a pelvis position (x, y) and a torso roll (th) in the
+// wall plane. Each attached limb is a constraint between a root joint
+// (shoulder or hip) and its contact point on a hold. We find the pose that
+// minimises a small energy: gravity pulls the pelvis down, legs push it up,
+// arms and legs can't stretch past their length. "Settling" in the renderer is
+// the body springing toward this pose.
+
+export const LIMBS = ['LH', 'RH', 'LF', 'RF'];
+export const isHand = (l) => l[1] === 'H';
+export const sideOf = (l) => (l[0] === 'L' ? -1 : 1);
+export const otherHand = (l) => (l === 'LH' ? 'RH' : 'LH');
+
+export function makeDims(scale = 1) {
+  const s = scale;
+  return {
+    scale: s,
+    ps: 0.465 * s, // pelvis -> shoulder line
+    sh: 0.175 * s, // half shoulder width
+    hh: 0.085 * s, // half hip width
+    hipDrop: 0.05 * s,
+    upperArm: 0.29 * s,
+    foreArm: 0.32 * s, // elbow -> grip point
+    thigh: 0.43 * s,
+    shin: 0.42 * s,
+    armMax: 0.6 * s,
+    armMin: 0.2 * s,
+    legMax: 0.835 * s,
+    legMin: 0.38 * s,
+    hipZ: 0.23,
+    shoulderZ: 0.3,
+    ankleUp: 0.055 * s,
+    ankleOut: 0.15 * s,
+  };
+}
+
+// Hold quality for a hand: how hard it is to hang on (effort multiplier).
+export const HOLD_EFFORT = {
+  jug: 0.15,
+  top: 0.12,
+  edge: 0.55,
+  sloper: 0.8,
+  pinch: 0.65,
+  pocket: 0.8,
+  crimp: 1.0,
+  foot: 1.7,
+};
+
+// Where a limb actually touches a hold. Matched limbs split the hold.
+export function contactPoint(limb, hold, shared) {
+  const n = hold.n;
+  const hand = isHand(limb);
+  const off = shared ? sideOf(limb) * Math.min(0.05, hold.size * 0.3) : 0;
+  const out = hand ? hold.size * 0.42 : hold.size * 0.35;
+  const up = hand ? hold.size * 0.18 : hold.size * 0.25;
+  return {
+    x: hold.x + n.x * out + off,
+    y: hold.y + n.y * out + up,
+    z: hold.z + n.z * out,
+  };
+}
+
+// Ankle target from a toe contact (heel sits out from the wall, a little up).
+export function ankleFromToe(dims, toe, n) {
+  return {
+    x: toe.x + n.x * dims.ankleOut,
+    y: toe.y + n.y * dims.ankleOut + dims.ankleUp,
+    z: toe.z + n.z * dims.ankleOut,
+  };
+}
+
+// contacts: [{ limb, p:{x,y,z} }] where p is the grip point (hands) or ankle
+// target (feet). Returns pose + feasibility.
+export function solvePose(dims, wall, contacts, init, opts = {}) {
+  const G = 1.0, KH = 500, kArm = 0.8, kLeg = 3.0, kTh = 0.5, kX = 1.6;
+  const armRest = dims.armMax * 0.93;
+  const legRest = dims.legMax * 0.78;
+  let cxw = 0, cx = 0, hxs = 0, hys = 0, hn = 0;
+  for (const k of contacts) {
+    const w = isHand(k.limb) ? 0.55 : 1.0;
+    cx += k.p.x * w; cxw += w;
+    if (isHand(k.limb)) { hxs += k.p.x; hys += k.p.y; hn++; }
+  }
+  cx = cxw ? cx / cxw : init.x;
+  const sides = contacts.map((k) => sideOf(k.limb));
+  const hands = contacts.map((k) => isHand(k.limb));
+
+  function E(px, py, th) {
+    const c = Math.cos(th), s = Math.sin(th);
+    let e = py * G;
+    const zP = wall.z(px, py) + dims.hipZ;
+    const smx = px - s * dims.ps, smy = py + c * dims.ps;
+    const zS = wall.z(smx, smy) + dims.shoulderZ;
+    for (let i = 0; i < contacts.length; i++) {
+      const p = contacts[i].p, side = sides[i];
+      if (hands[i]) {
+        const rx = smx + c * side * dims.sh, ry = smy + s * side * dims.sh;
+        const d = Math.hypot(p.x - rx, p.y - ry, p.z - zS);
+        if (d > dims.armMax) e += KH * (d - dims.armMax) ** 2;
+        if (d < dims.armMin) e += KH * (dims.armMin - d) ** 2;
+        if (d < armRest) e += kArm * (armRest - d) ** 2;
+      } else {
+        const rx = px + c * side * dims.hh + s * dims.hipDrop;
+        const ry = py + s * side * dims.hh - c * dims.hipDrop;
+        const d = Math.hypot(p.x - rx, p.y - ry, p.z - zP);
+        if (d > dims.legMax) e += KH * (d - dims.legMax) ** 2;
+        if (d < dims.legMin) e += KH * (dims.legMin - d) ** 2;
+        if (d < legRest) e += kLeg * (legRest - d) ** 2;
+      }
+    }
+    let thPref = 0;
+    if (hn) {
+      const dx = hxs / hn - px, dy = hys / hn - py;
+      thPref = Math.max(-0.55, Math.min(0.55, Math.atan2(-dx, Math.max(0.2, dy)) * 0.7));
+    }
+    e += kTh * (th - thPref) ** 2;
+    e += kX * (px - cx) ** 2;
+    return e;
+  }
+
+  let x = init.x, y = init.y, t = init.th || 0;
+  let e = E(x, y, t);
+  let lr = 0.05;
+  const h = 1e-4;
+  const iters = opts.iters || 160;
+  for (let it = 0; it < iters; it++) {
+    const gx = (E(x + h, y, t) - E(x - h, y, t)) / (2 * h);
+    const gy = (E(x, y + h, t) - E(x, y - h, t)) / (2 * h);
+    const gt = (E(x, y, t + h) - E(x, y, t - h)) / (2 * h);
+    const gl = Math.hypot(gx, gy, gt);
+    if (gl < 1e-7) break;
+    const nx = x - (gx / gl) * lr, ny = y - (gy / gl) * lr, nt = t - (gt / gl) * lr;
+    const ne = E(nx, ny, nt);
+    if (ne < e) {
+      x = nx; y = ny; t = nt; e = ne;
+      lr = Math.min(lr * 1.35, 0.25);
+    } else {
+      lr *= 0.45;
+      if (lr < 2e-5) break;
+    }
+  }
+
+  // feasibility check
+  const c = Math.cos(t), s = Math.sin(t);
+  const zP = wall.z(x, y) + dims.hipZ;
+  const smx = x - s * dims.ps, smy = y + c * dims.ps;
+  const zS = wall.z(smx, smy) + dims.shoulderZ;
+  let viol = 0;
+  const ext = {};
+  for (let i = 0; i < contacts.length; i++) {
+    const p = contacts[i].p, side = sides[i];
+    let d, max, min;
+    if (hands[i]) {
+      const rx = smx + c * side * dims.sh, ry = smy + s * side * dims.sh;
+      d = Math.hypot(p.x - rx, p.y - ry, p.z - zS);
+      max = dims.armMax; min = dims.armMin;
+    } else {
+      const rx = x + c * side * dims.hh + s * dims.hipDrop;
+      const ry = y + s * side * dims.hh - c * dims.hipDrop;
+      d = Math.hypot(p.x - rx, p.y - ry, p.z - zP);
+      max = dims.legMax; min = dims.legMin;
+    }
+    ext[contacts[i].limb] = d / max;
+    viol = Math.max(viol, d - max, min - d);
+  }
+  return { x, y, th: t, viol, ok: viol < 0.018, ext };
+}
+
+// Build contact list from limb->hold assignments.
+export function contactsFor(dims, assign, holds) {
+  const out = [];
+  for (const limb of LIMBS) {
+    const hid = assign[limb];
+    if (hid == null || hid < 0) continue;
+    const hold = holds[hid];
+    let shared = false;
+    for (const o of LIMBS) if (o !== limb && assign[o] === hid) shared = true;
+    const cp = contactPoint(limb, hold, shared);
+    out.push({ limb, hold: hid, p: isHand(limb) ? cp : ankleFromToe(dims, cp, hold.n), toe: cp });
+  }
+  return out;
+}
+
+// Validate a limb move. Returns { ok, pose, reason }.
+export function tryMove(dims, wall, holds, assign, limb, holdId, init) {
+  const hold = holds[holdId];
+  if (!hold) return { ok: false, reason: 'none' };
+  if (assign[limb] === holdId) return { ok: false, reason: 'same' };
+  // occupancy rules: up to two limbs of the same kind per hold
+  for (const o of LIMBS) {
+    if (o === limb || assign[o] !== holdId) continue;
+    if (isHand(o) !== isHand(limb)) return { ok: false, reason: 'occupied' };
+  }
+  if (isHand(limb) && assign[otherHand(limb)] == null) return { ok: false, reason: 'nohand' };
+  const next = { ...assign, [limb]: holdId };
+  // crossing limits
+  const px = (l) => (next[l] != null ? holds[next[l]].x : null);
+  if (px('LH') != null && px('RH') != null && px('LH') - px('RH') > 0.32) return { ok: false, reason: 'cross' };
+  if (px('LF') != null && px('RF') != null && px('LF') - px('RF') > 0.26) return { ok: false, reason: 'cross' };
+  // feet must stay below the hands
+  if (!isHand(limb)) {
+    const hy = Math.min(...['LH', 'RH'].filter((l) => next[l] != null).map((l) => holds[next[l]].y));
+    if (hold.y > hy - 0.35) return { ok: false, reason: 'high' };
+  }
+  const contacts = contactsFor(dims, next, holds);
+  let pose = solvePose(dims, wall, contacts, init);
+  if (!pose.ok) {
+    // retry from a neutral start in case we got stuck in a poor basin
+    const hs = contacts.filter((k) => isHand(k.limb));
+    const mx = hs.reduce((a, k) => a + k.p.x, 0) / Math.max(1, hs.length);
+    const my = hs.reduce((a, k) => a + k.p.y, 0) / Math.max(1, hs.length);
+    const alt = solvePose(dims, wall, contacts, { x: mx, y: my - 0.9 * dims.scale, th: 0 });
+    if (alt.viol < pose.viol) pose = alt;
+  }
+  if (!pose.ok) return { ok: false, reason: 'reach', pose };
+  return { ok: true, pose, assign: next };
+}
+
+// Grip: one number in [0,1]. Effort comes from how much the hands carry and
+// how poor the holds are. Good stances recover.
+export function gripRate(dims, holds, assign, pose, chalkBoost = 0, pump = 1) {
+  let feet = 0;
+  for (const l of ['LF', 'RF']) if (assign[l] != null) feet++;
+  const handsOn = ['LH', 'RH'].filter((l) => assign[l] != null);
+  if (!handsOn.length) return -1;
+  const support = feet === 2 ? 0.45 : feet === 1 ? 0.7 : 1.25;
+  const per = support / handsOn.length;
+  let effort = feet === 0 ? 0.35 : 0;
+  for (const l of handsOn) {
+    const h = holds[assign[l]];
+    const q = HOLD_EFFORT[h.type] ?? 0.6;
+    const ext = pose && pose.ext && pose.ext[l] != null ? pose.ext[l] : 0.9;
+    const bend = ext < 0.82 ? 1 + (0.82 - ext) * 1.6 : 1;
+    effort += q * per * bend;
+  }
+  effort *= 1 - 0.3 * chalkBoost;
+  return 0.05 - 0.11 * effort * pump;
+}

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#e8e3db" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="description" content="Stillpoint — a quiet climbing game about presence." />
+  <title>Stillpoint</title>
+  <meta name="claude:search" content="Stillpoint is a calm 3D rock climbing game for phone and desktop. You tap holds to move one hand or foot at a time up routes in a sunlit indoor climbing gym and on a granite slab above a lake. Soft architectural lighting, muted earth tones and colourful holds, with a quiet synthesised soundscape." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8e3db'/%3E%3Cpath d='M6 23 L13 13 L16.5 17.5 L19.5 14 L26 23' fill='none' stroke='%233b3834' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene" aria-label="Climbing wall"></canvas>
+    <div id="vignette"></div>
+
+    <!-- In-game HUD -->
+    <div id="hud" class="hidden" aria-hidden="true">
+      <div class="hud-tl glass">
+        <svg class="mark" viewBox="0 0 40 28" aria-hidden="true"><path d="M3 24 L15 8 L21 15.5 L25.5 10.5 L37 24" /></svg>
+        <div class="hud-route">
+          <div id="hudRoute">Route 1-1</div>
+          <div class="bar"><i id="hudProg"></i></div>
+        </div>
+      </div>
+      <div class="hud-tr">
+        <div id="hudTimer" class="glass timer">00:00</div>
+        <button id="pauseBtn" class="glass icon-btn" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></svg></button>
+      </div>
+      <svg id="routeLine" class="hud-r" viewBox="0 0 24 300" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+      <div class="hud-bl">
+        <svg id="figure" viewBox="0 0 120 120" aria-label="Limbs">
+          <circle class="grip-track" cx="60" cy="60" r="55" />
+          <circle id="gripRing" class="grip-ring" cx="60" cy="60" r="55" />
+          <g id="figBody"></g>
+        </svg>
+      </div>
+      <button id="chalkBtn" class="hud-br glass" aria-label="Chalk up">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M12 14h16l-2 18a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2z" /><path d="M11 14h18" /><path d="M16 22c1 .8 2 .8 3 0s2-.8 3 0" /></svg>
+        <span>Chalk</span>
+      </button>
+      <div id="toast" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- Title -->
+    <section id="title" class="screen">
+      <div class="title-wrap">
+        <svg class="mark big" viewBox="0 0 40 28" aria-hidden="true"><path d="M3 24 L15 8 L21 15.5 L25.5 10.5 L37 24" /></svg>
+        <h1>STILLPOINT</h1>
+        <p class="sub">a climbing game about presence</p>
+        <button id="beginBtn" class="pill">Begin</button>
+        <p class="fine">Sound on, if you can. Headphones are nice.</p>
+      </div>
+    </section>
+
+    <!-- Route select -->
+    <section id="menu" class="screen hidden">
+      <div class="panel glass">
+        <header class="panel-head">
+          <h2>Choose a route</h2>
+          <div class="seg" id="lookSeg" role="radiogroup" aria-label="Climber">
+            <button data-look="a" role="radio"><svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="5" /><path d="M16.5 8.5c2 1 2.5 3.5 1.5 6" /><path d="M5 22c1-4 4-6 7-6s6 2 7 6" /></svg></button>
+            <button data-look="b" role="radio"><svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="5" /><path d="M7.5 8c1-3 8-3.5 9 0" /><path d="M5 22c1-4 4-6 7-6s6 2 7 6" /></svg></button>
+          </div>
+        </header>
+        <div id="routeList"></div>
+        <details class="how">
+          <summary>How to climb</summary>
+          <ul>
+            <li>Tap a hold. The most natural hand or foot reaches for it.</li>
+            <li>To choose the limb yourself, tap a hand or foot first (or the little figure, bottom left). Keys: Q E for hands, A D for feet.</li>
+            <li>The ring around the figure is your grip. Big holds and good footing let it recover. Small holds and dangling feet drain it.</li>
+            <li>Chalk up when it runs low. If it empties, the rope catches you and you go back a couple of moves.</li>
+            <li>Match both hands on the taped top hold to finish. Drag to look around, pinch or scroll to zoom.</li>
+          </ul>
+        </details>
+        <footer class="toggles">
+          <label><input type="checkbox" id="optSound" checked /> <span>Sound</span></label>
+          <label><input type="checkbox" id="optMusic" checked /> <span>Music</span></label>
+          <label><input type="checkbox" id="optHints" checked /> <span>Reach hints</span></label>
+        </footer>
+      </div>
+    </section>
+
+    <!-- Pause -->
+    <section id="pause" class="screen hidden">
+      <div class="panel glass small">
+        <h2>Paused</h2>
+        <div class="stack">
+          <button class="pill" id="resumeBtn">Resume</button>
+          <button class="pill ghost" id="restartBtn">Start the route again</button>
+          <button class="pill ghost" id="routesBtn">Routes</button>
+        </div>
+        <footer class="toggles">
+          <label><input type="checkbox" id="optSound2" checked /> <span>Sound</span></label>
+          <label><input type="checkbox" id="optMusic2" checked /> <span>Music</span></label>
+          <label><input type="checkbox" id="optHints2" checked /> <span>Hints</span></label>
+        </footer>
+      </div>
+    </section>
+
+    <!-- Complete -->
+    <section id="done" class="screen hidden">
+      <div class="panel glass small">
+        <p class="kicker" id="doneRoute">Route 1-1 · First Light</p>
+        <h2 class="done-title">Complete</h2>
+        <div class="stats">
+          <div><span id="doneTime">00:00</span><small>Time</small></div>
+          <div><span id="doneMoves">0</span><small>Moves</small></div>
+          <div><span id="doneSlips">0</span><small>Slips</small></div>
+          <div><span id="doneBest">—</span><small>Best</small></div>
+        </div>
+        <div class="stack">
+          <button class="pill" id="nextBtn">Next route</button>
+          <button class="pill ghost" id="againBtn">Climb again</button>
+          <button class="pill ghost" id="doneRoutesBtn">Routes</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="loading"><span>STILLPOINT</span></div>
+    <noscript>Stillpoint needs JavaScript and WebGL.</noscript>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
