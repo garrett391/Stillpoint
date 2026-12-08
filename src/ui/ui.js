@@ -89,51 +89,102 @@ export class UI {
   }
 
   // ----------------------------------------------------------- limb figure
+  // A small pictogram of the climber, posed from the 3D climber's own joints.
+  // Parts that overlap are cut apart with a thin gap: the torso out of the
+  // limbs behind it, and each hand out of the head and torso, so an arm across
+  // the body or a hand by the face still reads.
+  // Hands are dots and feet short pills, filled on a hold and hollow off one.
+  // Each hand and foot is also a tap target for choosing that limb.
   buildFigure() {
     const g = $('figBody');
+    const cut = el('mask', { id: 'figCut', maskUnits: 'userSpaceOnUse', x: -20, y: -20, width: 160, height: 160 }, g);
+    el('rect', { x: -20, y: -20, width: 160, height: 160, fill: '#fff' }, cut);
+    const limbs = el('g', { mask: 'url(#figCut)' }, g);
     this.fig = {
-      spine: el('line', {}, g), shoulders: el('line', {}, g), hips: el('line', {}, g),
-      head: el('circle', { r: 5.5, class: 'head' }, g),
+      cut: el('path', { class: 'cut' }, cut),
+      torso: el('path', { class: 'torso' }), neck: el('line', { class: 'neck' }), head: el('circle', { class: 'head' }),
       limbs: {},
     };
     for (const l of ['LH', 'RH', 'LF', 'RF']) {
-      const line = el('line', {}, g);
-      const dot = el('circle', { r: 3.6, class: 'dot' }, g);
+      const foot = l[1] === 'F';
+      this.fig.limbs[l] = { line: el('polyline', { class: foot ? 'leg' : 'arm' }, limbs) };
+    }
+    const free = el('mask', { id: 'figHands', maskUnits: 'userSpaceOnUse', x: -20, y: -20, width: 160, height: 160 }, g);
+    el('rect', { x: -20, y: -20, width: 160, height: 160, fill: '#fff' }, free);
+    this.fig.handCuts = [el('circle', { class: 'cut', r: 3.8 }, free), el('circle', { class: 'cut', r: 3.8 }, free)];
+    const body = el('g', { mask: 'url(#figHands)' }, g);
+    body.append(this.fig.torso, this.fig.neck, this.fig.head);
+    for (const l of ['LH', 'RH', 'LF', 'RF']) {
+      const f = this.fig.limbs[l];
+      if (l[1] === 'F') {
+        // a pill: a wide ink line, with a paper core that shows when it's off a hold
+        const m = el('g', { class: 'foot' }, g);
+        f.mark = m;
+        f.pill = [el('line', {}, m), el('line', { class: 'core' }, m)];
+      } else f.mark = el('circle', { class: 'hand', r: 2.3 }, g);
+    }
+    for (const l of ['LH', 'RH', 'LF', 'RF']) {
       const end = el('circle', { r: 13, class: 'end' }, g);
       end.style.cursor = 'pointer';
       end.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.h.selectLimb(l); });
-      this.fig.limbs[l] = { line, dot, end };
+      this.fig.limbs[l].end = end;
     }
   }
 
-  // data: { pelvis:{x,y}, th, ends:{LH:{x,y,attached}}, selected, dims }
+  // data: { pelvis:{x,y}, rig: ClimberModel.figurePose(), attached:{LH:bool..}, selected }
   updateFigure(d) {
-    const S = 37, cx = 60, cy = 72;
-    const px = (x) => cx + (x - d.pelvis.x) * S;
-    const py = (y) => cy - (y - d.pelvis.y) * S;
-    const c = Math.cos(d.th), s = Math.sin(d.th);
-    const sm = { x: d.pelvis.x - s * d.dims.ps, y: d.pelvis.y + c * d.dims.ps };
-    const sh = (side) => ({ x: sm.x + c * side * d.dims.sh, y: sm.y + s * side * d.dims.sh });
-    const hp = (side) => ({ x: d.pelvis.x + c * side * d.dims.hh, y: d.pelvis.y + s * side * d.dims.hh - 0.05 });
+    const S = 41, cx = 60, cy = 69, R = d.rig;
+    const pt = (v) => [cx + (v.x - d.pelvis.x) * S, cy - (v.y - d.pelvis.y) * S];
+    const side = [-1, 1];
+    const sh = R.shoulders.map(pt), hip = R.hips.map(pt);
+    const arm = [0, 1].map((i) => [sh[i], pt(R.elbows[i]), pt(R.hands[i])]);
+    const leg = [0, 1].map((i) => {
+      const a = pt(R.ankles[i]);
+      // feet mostly point into the wall, so give the pill a length of its own
+      const F = R.feet[i], fl = Math.hypot(F.x, F.y);
+      const ux = fl > 0.15 ? F.x / fl : side[i] * 0.35, uy = fl > 0.15 ? -F.y / fl : 0.94;
+      const len = 2.6 + 3.2 * Math.min(1, fl);
+      return [hip[i], pt(R.knees[i]), a, [a[0] + ux * len, a[1] + uy * len]];
+    });
+    const neck = pt(R.neck), head = pt(R.head);
+    // keep the whole figure inside the disc
+    let far = 0;
+    for (const p of [head, ...arm.flat(), ...leg.flat()]) far = Math.max(far, Math.hypot(p[0] - 60, p[1] - 60));
+    const k = far > 50 ? 50 / far : 1;
+    const f = (p) => `${(60 + (p[0] - 60) * k).toFixed(1)},${(60 + (p[1] - 60) * k).toFixed(1)}`;
     const F = this.fig;
-    const set = (e, a) => { for (const k in a) e.setAttribute(k, a[k].toFixed ? a[k].toFixed(1) : a[k]); };
-    const L = sh(-1), R = sh(1), HL = hp(-1), HR = hp(1);
-    set(F.spine, { x1: px(d.pelvis.x), y1: py(d.pelvis.y), x2: px(sm.x), y2: py(sm.y) });
-    set(F.shoulders, { x1: px(L.x), y1: py(L.y), x2: px(R.x), y2: py(R.y) });
-    set(F.hips, { x1: px(HL.x), y1: py(HL.y), x2: px(HR.x), y2: py(HR.y) });
-    set(F.head, { cx: px(sm.x - s * 0.2), cy: py(sm.y + c * 0.2) });
-    const roots = { LH: L, RH: R, LF: HL, RF: HR };
+    // a slim V: drawn narrower than the real shoulders and hips, so it doesn't
+    // turn into a block at this size; the limbs still hang from the real joints
+    const mid = (a, b, w) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, w];
+    const pinch = ([x, y], [mx, my, w]) => [mx + (x - mx) * w, my + (y - my) * w];
+    const ms = mid(sh[0], sh[1], 0.8), mh = mid(hip[0], hip[1], 0.62);
+    const torso = `M${f(pinch(sh[0], ms))}L${f(pinch(sh[1], ms))}L${f(pinch(hip[1], mh))}L${f(pinch(hip[0], mh))}Z`;
+    const [nx, ny] = f(neck).split(','), [hx, hy] = f(head).split(',');
+    const [sx, sy] = f(ms).split(',');
+    F.torso.setAttribute('d', torso);
+    F.cut.setAttribute('d', torso);
+    F.neck.setAttribute('x1', sx); F.neck.setAttribute('y1', sy); F.neck.setAttribute('x2', nx); F.neck.setAttribute('y2', ny);
+    F.head.setAttribute('cx', hx); F.head.setAttribute('cy', hy);
+    F.head.setAttribute('r', (4.6 * k).toFixed(2));
+    const pts = { LH: arm[0], RH: arm[1], LF: leg[0], RF: leg[1] };
     for (const l in F.limbs) {
-      const e = d.ends[l], r = roots[l], f = F.limbs[l];
-      let ex = px(e.x), ey = py(e.y);
-      const dx = ex - 60, dy = ey - 60, dl = Math.hypot(dx, dy);
-      if (dl > 50) { ex = 60 + (dx / dl) * 50; ey = 60 + (dy / dl) * 50; }
-      set(f.line, { x1: px(r.x), y1: py(r.y), x2: ex, y2: ey });
-      set(f.dot, { cx: ex, cy: ey });
-      set(f.end, { cx: ex, cy: ey });
-      const sel = d.selected === l;
-      f.dot.setAttribute('class', 'dot' + (sel ? ' sel' : e.attached ? '' : ' free'));
-      f.end.setAttribute('class', 'end' + (sel ? ' sel' : ''));
+      const L = F.limbs[l], p = pts[l], foot = l[1] === 'F';
+      const sel = d.selected === l, free = !d.attached[l];
+      L.line.setAttribute('points', (foot ? p.slice(0, 3) : p).map(f).join(' '));
+      L.line.classList.toggle('sel', sel);
+      const [ex, ey] = f(p[p.length - 1]).split(',');
+      if (foot) {
+        const [ax, ay] = f(p[2]).split(',');
+        for (const ln of L.pill) { ln.setAttribute('x1', ax); ln.setAttribute('y1', ay); ln.setAttribute('x2', ex); ln.setAttribute('y2', ey); }
+      } else {
+        L.mark.setAttribute('cx', ex); L.mark.setAttribute('cy', ey);
+        const c = F.handCuts[l === 'LH' ? 0 : 1];
+        c.setAttribute('cx', ex); c.setAttribute('cy', ey);
+      }
+      L.mark.classList.toggle('sel', sel);
+      L.mark.classList.toggle('free', free);
+      L.end.setAttribute('cx', ex); L.end.setAttribute('cy', ey);
+      L.end.classList.toggle('sel', sel);
     }
   }
 

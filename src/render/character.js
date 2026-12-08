@@ -627,6 +627,17 @@ export class ClimberModel {
   bagPoint(out) {
     return out.copy(this.bagLocal).applyMatrix4(this.pelvisG.matrix);
   }
+  // The joints of the current pose, for the HUD's limb figure, so it holds
+  // the same pose as the climber on the wall. Valid after update().
+  figurePose() {
+    if (!this._fig) {
+      this._fig = { neck: new THREE.Vector3(), head: new THREE.Vector3(), shoulders: this.shoulders, elbows: this.elbows, hands: this.handEnds, hips: this.hips, knees: this.knees, ankles: this.ankles, feet: this.footDirs };
+    }
+    const m = this.chestG.matrix;
+    this._fig.neck.set(0, 0.36 * this.S, 0).applyMatrix4(m);
+    this._fig.head.set(0, 0.59 * this.S, 0).applyMatrix4(m);
+    return this._fig;
+  }
 
   // pose: see ClimberController.updateRender
   update(pose, dt) {

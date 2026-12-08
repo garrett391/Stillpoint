@@ -662,9 +662,9 @@ function frame() {
   // HUD
   if (C && (G.state === 'climb' || G.state === 'preview' || G.state === 'topped' || G.state === 'paused')) {
     const B = C.body;
-    const ends = {};
-    for (const l of LIMBS) ends[l] = { x: C.eff[l].p.x, y: C.eff[l].p.y, attached: C.eff[l].attached };
-    ui.updateFigure({ pelvis: { x: B.x, y: B.y }, th: B.th, ends, selected: G.selected, dims: C.dims });
+    const attached = {};
+    for (const l of LIMBS) attached[l] = C.eff[l].attached;
+    ui.updateFigure({ pelvis: { x: B.x, y: B.y }, rig: G.model.figurePose(), attached, selected: G.selected });
     ui.updateProgress(C.progress(), G.timer);
     ui.chalkState({ grip: C.grip, nudge: C.grip < 0.45 && !C.isBusy(), dim: C.isBusy() || C.mode !== 'climb' });
     if (G.state === 'climb' && C.grip < 0.5 && C.gripRateNow < -0.01 && !G.lowWarned) {

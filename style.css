@@ -76,13 +76,25 @@ svg { display: block; }
 .hud-bl { position: absolute; left: calc(10px + var(--safe-l)); bottom: calc(10px + var(--safe-b)); }
 #figure { width: 124px; height: 124px; touch-action: none; }
 .fig-disc { fill: rgba(244, 240, 234, 0.6); stroke: rgba(58, 55, 51, 0.1); stroke-width: 1.5; }
-#figBody line { stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; }
+#figBody path.cut { fill: #000; stroke: #000; stroke-width: 5.8; stroke-linejoin: round; }
+#figBody circle.cut { fill: #000; }
+#figBody .torso { fill: var(--ink); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+#figBody .neck { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
 #figBody .head { fill: var(--ink); }
-#figBody .end { fill: rgba(255, 255, 255, 0.0); stroke: rgba(58, 55, 51, 0.0); stroke-width: 1.4; }
-#figBody .dot { fill: var(--ink); }
-#figBody .end.sel { fill: rgba(198, 154, 67, 0.25); stroke: var(--accent); }
-#figBody .dot.sel { fill: var(--accent); }
-#figBody .dot.free { fill: var(--paper-solid); stroke: var(--ink); stroke-width: 1.2; }
+#figBody .arm, #figBody .leg { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.25s; }
+#figBody .arm { stroke-width: 2.9; }
+#figBody .leg { stroke-width: 3.3; }
+#figBody .hand { fill: var(--ink); stroke: var(--ink); stroke-width: 1.2; }
+#figBody .hand.free { fill: var(--paper-solid); }
+#figBody .foot line { stroke: var(--ink); stroke-width: 4.6; stroke-linecap: round; }
+#figBody .foot .core { stroke: var(--paper-solid); stroke-width: 1.8; visibility: hidden; }
+#figBody .foot.free .core { visibility: visible; }
+#figBody .arm.sel, #figBody .leg.sel { stroke: var(--accent); }
+#figBody .hand.sel { stroke: var(--accent); fill: var(--accent); }
+#figBody .hand.sel.free { fill: var(--paper-solid); }
+#figBody .foot.sel line:not(.core) { stroke: var(--accent); }
+#figBody .end { fill: transparent; stroke: transparent; stroke-width: 1.4; }
+#figBody .end.sel { fill: rgba(198, 154, 67, 0.18); stroke: rgba(198, 154, 67, 0.7); }
 /* Chalk button. Its rim is the grip ring: it drains on poor holds, refills on
    good ones, and chalking tops it up, so the countdown sits on what fixes it. */
 .hud-br {
