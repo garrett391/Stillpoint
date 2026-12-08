@@ -2,7 +2,7 @@
 
 A quiet climbing game about presence. Tap a hold, feel the weight settle, solve the route one hold at a time.
 
-Built with three.js. Everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the holds, the chalk, the room tone and the music. There are no image or audio files to load, so the whole game is one small script.
+Built with three.js. Almost everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the holds, the chalk, the room tone and the music. The one exception is the climber's voice when they fall, a handful of short recorded clips in `audio/`.
 
 ## Put it on GitHub Pages
 
@@ -65,7 +65,7 @@ npm run preview    # bundles the character turnaround (open tools/preview/turnar
 Commit the rebuilt `game.js` and `index.html` along with your changes. GitHub Pages serves them directly. The build tags the links to `style.css` and `game.js` with a hash of their contents (`style.css?v=…`). Without the tag, a phone can pair a new page with an old cached stylesheet and draw the HUD wrong.
 
 ```
-index.html, style.css, game.js, fonts/   the deployed game
+index.html, style.css, game.js, fonts/, audio/   the deployed game
 src/main.js            renderer, state, input, camera
 src/climb/body.js      the body model: reach, settling pose, grip
 src/climb/controller.js  limb motion, chalk, slips, reach hints
@@ -75,7 +75,7 @@ src/climb/walls.js     gym and crag wall surfaces
 src/render/pipeline.js   frame pipeline: ambient occlusion, tone mapping, light captured from the scene
 src/render/textures.js   generated surfaces: wood, concrete, grit, weave
 src/render/            climber, holds, gym, crag, chalk and rope
-src/audio/audio.js     synthesised sound and music
+src/audio/audio.js     synthesised sound and music; plays the voice clips
 src/ui/ui.js           HUD and menus
 tools/                 route generator and a character turnaround preview
 ```
@@ -84,3 +84,6 @@ tools/                 route generator and a character turnaround preview
 
 - [three.js](https://threejs.org) (MIT licence), bundled into `game.js`.
 - [Inter](https://rsms.me/inter/) by Rasmus Andersson (SIL Open Font License 1.1). The licence is in `fonts/`.
+- Voice clips in `audio/`, from [Freesound](https://freesound.org), all CC0 (public domain). Trimmed and levelled; no credit required, given with thanks:
+  - `f-*`: [Reitanna](https://freesound.org/people/Reitanna/): sounds [242659](https://freesound.org/s/242659/), [253776](https://freesound.org/s/253776/), [344004](https://freesound.org/s/344004/), [242623](https://freesound.org/s/242623/), [252235](https://freesound.org/s/252235/), [241559](https://freesound.org/s/241559/), [252224](https://freesound.org/s/252224/).
+  - `m-*`: [Sadiquecat](https://freesound.org/people/Sadiquecat/), from the pack *U67 Voice Acting – Generic NPC sounds and words*: sounds [801210](https://freesound.org/s/801210/), [800978](https://freesound.org/s/800978/), [800984](https://freesound.org/s/800984/), [800981](https://freesound.org/s/800981/), [800983](https://freesound.org/s/800983/), [801097](https://freesound.org/s/801097/), [800980](https://freesound.org/s/800980/).

@@ -1,5 +1,14 @@
-// All sound is synthesised: no files to load. Physical, close, quiet.
+// Sound is synthesised, apart from the climber's voice on a fall: a few short
+// recorded clips (CC0, credited in the README). Physical, close, quiet.
 // Ambient room tone / wind, sparse generative music, and small body sounds.
+
+// What comes out on a fall, one per slip, in the climber's voice. `at` is
+// seconds after the slip; files are audio/<voice>-<kind>-<n>.mp3.
+const CRIES = {
+  ah: { at: 0.02, vol: 0.42, n: { f: 2, m: 2 } }, // startled, as the hold goes
+  grunt: { at: 0.24, vol: 0.45, n: { f: 3, m: 3 } }, // the rope takes the weight
+  ugh: { at: 0.62, vol: 0.38, n: { f: 2, m: 2 } }, // fed up, once the swing settles
+};
 
 export class SoundScape {
   constructor() {
@@ -37,8 +46,27 @@ export class SoundScape {
     this.verbGain.connect(this.master);
     this.noise = this.noiseBuffer(2, 'white');
     this.brown = this.noiseBuffer(4, 'brown');
+    this.loadCries();
     this.setSound(this.sound);
     this.startAmbience();
+  }
+
+  // Fetch and decode the voice clips in the background. A clip that fails to
+  // load is simply never played.
+  loadCries() {
+    this.cries = { f: {}, m: {} };
+    for (const voice of ['f', 'm']) {
+      for (const [kind, c] of Object.entries(CRIES)) {
+        const list = (this.cries[voice][kind] = []);
+        for (let i = 1; i <= c.n[voice]; i++) {
+          fetch(`audio/${voice}-${kind}-${i}.mp3`)
+            .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+            .then((data) => new Promise((ok, fail) => this.ctx.decodeAudioData(data, ok, fail)))
+            .then((buf) => list.push(buf))
+            .catch(() => {});
+        }
+      }
+    }
   }
 
   noiseBuffer(sec, kind) {
@@ -203,9 +231,10 @@ export class SoundScape {
   }
 
   // ------------------------------------------------------------------ sfx helpers
-  burst({ dur = 0.1, vol = 0.1, type = 'bandpass', freq = 1000, q = 1, attack = 0.004, freqEnd, dest, verb = 0.1, pan = 0 }) {
+  // `at`: seconds from now, so a sequence of sounds lands on the audio clock
+  burst({ at = 0, dur = 0.1, vol = 0.1, type = 'bandpass', freq = 1000, q = 1, attack = 0.004, freqEnd, dest, verb = 0.1, pan = 0 }) {
     if (!this.ctx || !this.sound) return;
-    const ctx = this.ctx, t = ctx.currentTime;
+    const ctx = this.ctx, t = ctx.currentTime + at;
     const s = ctx.createBufferSource();
     s.buffer = this.noise;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -222,9 +251,9 @@ export class SoundScape {
     s.start(t, Math.random() * 1.5);
     s.stop(t + dur + 0.05);
   }
-  tone({ f0 = 120, f1 = 70, dur = 0.1, vol = 0.1, type = 'sine', dest, verb = 0 }) {
+  tone({ at = 0, f0 = 120, f1 = 70, dur = 0.1, vol = 0.1, type = 'sine', dest, verb = 0 }) {
     if (!this.ctx || !this.sound) return;
-    const ctx = this.ctx, t = ctx.currentTime;
+    const ctx = this.ctx, t = ctx.currentTime + at;
     const o = ctx.createOscillator();
     o.type = type;
     o.frequency.setValueAtTime(f0, t);
@@ -276,13 +305,39 @@ export class SoundScape {
   chalk() {
     for (let i = 0; i < 3; i++) setTimeout(() => this.burst({ dur: 0.14, vol: 0.055, freq: 2600, q: 0.8, attack: 0.03, verb: 0.05 }), i * 120);
   }
-  breath(out = true, vol = 0.03) {
-    this.burst({ dur: out ? 1.1 : 0.85, vol, freq: out ? 950 : 700, freqEnd: out ? 600 : 1000, q: 0.6, attack: out ? 0.15 : 0.3, verb: 0.05 });
+  breath(out = true, vol = 0.03, at = 0) {
+    this.burst({ at, dur: out ? 1.1 : 0.85, vol, freq: out ? 950 : 700, freqEnd: out ? 600 : 1000, q: 0.6, attack: out ? 0.15 : 0.3, verb: 0.05 });
   }
-  slip() {
+  slip(voice = 'f', kind) {
     this.burst({ dur: 0.25, vol: 0.12, freq: 700, q: 0.8, freqEnd: 300 });
-    setTimeout(() => { this.tone({ f0: 90, f1: 60, dur: 0.3, vol: 0.12 }); this.tone({ f0: 95, f1: 80, dur: 0.4, vol: 0.02, type: 'sawtooth' }); }, 260);
-    setTimeout(() => this.breath(true, 0.05), 700);
+    this.tone({ at: 0.26, f0: 90, f1: 60, dur: 0.3, vol: 0.12 });
+    this.tone({ at: 0.26, f0: 95, f1: 80, dur: 0.4, vol: 0.02, type: 'sawtooth' });
+    if (!kind) { // never the same kind twice running
+      const kinds = Object.keys(CRIES).filter((k) => k !== this.lastCry);
+      kind = kinds[Math.floor(Math.random() * kinds.length)];
+    }
+    this.lastCry = kind;
+    const played = this.cry(voice, kind);
+    if (!played || kind !== 'ugh') this.breath(true, 0.05, 0.7);
+  }
+  cry(voice, kind) {
+    if (!this.ctx || !this.sound) return false;
+    const list = this.cries?.[voice]?.[kind];
+    if (!list?.length) return false;
+    let buf = list[Math.floor(Math.random() * list.length)];
+    if (buf === this.lastClip && list.length > 1) buf = list[(list.indexOf(buf) + 1) % list.length];
+    this.lastClip = buf;
+    const ctx = this.ctx, c = CRIES[kind], t = ctx.currentTime + c.at;
+    const s = ctx.createBufferSource();
+    s.buffer = buf;
+    s.playbackRate.value = 0.97 + Math.random() * 0.06; // never quite the same twice
+    const g = ctx.createGain();
+    g.gain.value = c.vol;
+    s.connect(g); g.connect(this.sfx);
+    const v = ctx.createGain(); v.gain.value = 0.1;
+    g.connect(v); v.connect(this.verb);
+    s.start(t);
+    return true;
   }
   reject() { this.burst({ dur: 0.18, vol: 0.03, freq: 1800, q: 0.7, attack: 0.04 }); }
   top() {
