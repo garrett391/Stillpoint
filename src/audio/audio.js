@@ -5,9 +5,9 @@
 // What comes out on a fall, one per slip, in the climber's voice. `at` is
 // seconds after the slip; files are audio/<voice>-<kind>-<n>.mp3.
 const CRIES = {
-  ah: { at: 0.02, vol: 0.42, n: { f: 2, m: 2 } }, // startled, as the hold goes
-  grunt: { at: 0.24, vol: 0.45, n: { f: 3, m: 3 } }, // the rope takes the weight
-  ugh: { at: 0.62, vol: 0.38, n: { f: 2, m: 2 } }, // fed up, once the swing settles
+  ah: { at: 0.02, vol: 0.16, n: { f: 1, m: 2 } }, // startled, as the hold goes
+  grunt: { at: 0.24, vol: 0.16, n: { f: 3, m: 3 } }, // the rope takes the weight
+  ugh: { at: 0.62, vol: 0.14, n: { f: 2, m: 1 } }, // fed up, once the swing settles
 };
 
 export class SoundScape {
@@ -310,8 +310,9 @@ export class SoundScape {
   }
   slip(voice = 'f', kind) {
     this.burst({ dur: 0.25, vol: 0.12, freq: 700, q: 0.8, freqEnd: 300 });
-    this.tone({ at: 0.26, f0: 90, f1: 60, dur: 0.3, vol: 0.12 });
-    this.tone({ at: 0.26, f0: 95, f1: 80, dur: 0.4, vol: 0.02, type: 'sawtooth' });
+    // the rope runs a moment, then comes tight: a muffled thump, no pitch
+    this.burst({ at: 0.1, dur: 0.18, vol: 0.03, freq: 1400, q: 0.7, attack: 0.06, freqEnd: 700, verb: 0.05 });
+    this.burst({ at: 0.26, dur: 0.3, vol: 0.15, freq: 380, q: 1, attack: 0.01, freqEnd: 180, verb: 0.12 });
     if (!kind) { // never the same kind twice running
       const kinds = Object.keys(CRIES).filter((k) => k !== this.lastCry);
       kind = kinds[Math.floor(Math.random() * kinds.length)];
