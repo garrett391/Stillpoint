@@ -221,7 +221,7 @@ export class ClimberController {
     const h = this.holds[holdId];
     const to = new THREE.Vector3(h.x, h.y, h.z);
     const from = e.p.clone();
-    const reachable = reason === 'reach' || reason === 'high';
+    const reachable = reason === 'reach' || reason === 'high' || reason === 'step';
     if (!reachable) { this.on('reject', { limb, hold: holdId, reason }); return; }
     e.attached = false;
     e.anim = { kind: 'reject', t: 0, delay: 0.05, dur: 0.75, from, to: from.clone().lerp(to, 0.45), toN: e.n.clone(), lift: 0.08, hold: this.assign[limb] };

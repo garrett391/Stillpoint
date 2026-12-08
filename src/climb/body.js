@@ -29,6 +29,10 @@ export function makeDims(scale = 1) {
     armMin: 0.2 * s,
     legMax: 0.835 * s,
     legMin: 0.38 * s,
+    // how far an ankle may sit above its hip joint: a high step, the toe
+    // about level with the belt. Higher than that the knee can't come up over
+    // the foot, so the hips have to rock up over it first.
+    stepMax: 0.2 * s,
     hipZ: 0.23,
     shoulderZ: 0.3,
     ankleUp: 0.055 * s,
@@ -75,7 +79,9 @@ export function ankleFromToe(dims, toe, n, side = 0) {
 }
 
 // contacts: [{ limb, p:{x,y,z} }] where p is the grip point (hands) or ankle
-// target (feet). Returns pose + feasibility.
+// target (feet). Returns pose + feasibility: `viol` is the worst miss,
+// `reachViol` how far a limb is out of reach (or folded too tight), and
+// `stepViol` how far a foot still sits too high above its hip.
 export function solvePose(dims, wall, contacts, init, opts = {}) {
   // Weight lives on the feet: legs want to be nearly straight and arms long,
   // so the body stands up on its footholds and hangs from its hands rather
@@ -114,6 +120,10 @@ export function solvePose(dims, wall, contacts, init, opts = {}) {
         if (d > dims.legMax) e += KH * (d - dims.legMax) ** 2;
         if (d < dims.legMin) e += KH * (dims.legMin - d) ** 2;
         if (d < legRest) e += kLeg * (legRest - d) ** 2;
+        // a straight leg pushes the hips away from its foot, which is down
+        // when the foot is high: a high foot lifts the hips toward it instead
+        const rise = p.y - ry;
+        if (rise > dims.stepMax) e += KH * (rise - dims.stepMax) ** 2;
       }
     }
     let thPref = 0;
@@ -153,7 +163,7 @@ export function solvePose(dims, wall, contacts, init, opts = {}) {
   const zP = wall.z(x, y) + dims.hipZ;
   const smx = x - s * dims.ps, smy = y + c * dims.ps;
   const zS = wall.z(smx, smy) + dims.shoulderZ;
-  let viol = 0;
+  let viol = 0, stepViol = 0;
   const ext = {};
   for (let i = 0; i < contacts.length; i++) {
     const p = contacts[i].p, side = sides[i];
@@ -167,11 +177,13 @@ export function solvePose(dims, wall, contacts, init, opts = {}) {
       const ry = y + s * side * dims.hh - c * dims.hipDrop;
       d = Math.hypot(p.x - rx, p.y - ry, p.z - zP);
       max = dims.legMax; min = dims.legMin;
+      stepViol = Math.max(stepViol, p.y - ry - dims.stepMax);
     }
     ext[contacts[i].limb] = d / max;
     viol = Math.max(viol, d - max, min - d);
   }
-  return { x, y, th: t, viol, ok: viol < 0.018, ext };
+  const worst = Math.max(viol, stepViol);
+  return { x, y, th: t, viol: worst, reachViol: viol, stepViol, ok: worst < 0.018, ext };
 }
 
 // Build contact list from limb->hold assignments.
@@ -220,7 +232,12 @@ export function tryMove(dims, wall, holds, assign, limb, holdId, init) {
     const alt = solvePose(dims, wall, contacts, { x: mx, y: my - 0.9 * dims.scale, th: 0 });
     if (alt.viol < pose.viol) pose = alt;
   }
-  if (!pose.ok) return { ok: false, reason: 'reach', pose };
+  if (!pose.ok) {
+    // a foot the leg could reach, but only with the hips sunk far below it
+    const step = !isHand(limb) && pose.stepViol >= 0.018 &&
+      solvePose({ ...dims, stepMax: Infinity }, wall, contacts, init).ok;
+    return { ok: false, reason: step ? 'step' : 'reach', pose };
+  }
   return { ok: true, pose, assign: next };
 }
 
