@@ -1,6 +1,34 @@
 // All sound is synthesised: no files to load. Physical, close, quiet.
 // Ambient room tone / wind, sparse generative music, and small body sounds.
 
+// ------------------------------------------------------------------ voice data
+// Two voices, apart in pitch and in the size of the vocal tract.
+const VOICES = {
+  f: { f0: 205, fs: 1.17 },
+  m: { f0: 112, fs: 1.0 },
+};
+// Formants F1–F4 (Hz) of an adult male tract; the other voice scales them up.
+const VOWELS = {
+  a: [730, 1090, 2440, 3400], // "ah"
+  u: [640, 1190, 2390, 3300], // "uh"
+  e: [500, 1400, 2450, 3400], // neutral, mouth half shut
+  g: [340, 1700, 2350, 3300], // tongue up at the back: the end of "ugh"
+};
+const BANDWIDTHS = [80, 100, 140, 250];
+// What comes out on a fall. Times are seconds from the slip; pitch is a
+// multiple of the voice's own; vowels glide between the keys.
+const CRIES = {
+  // startled as the hold goes, cut short when the rope takes the weight
+  ah: { at: 0.03, dur: 0.29, onset: 0.008, release: 0.05, vol: 1, press: 0.4, breath: 0.1,
+    pitch: [[0, 1.4], [0.05, 1.75], [0.17, 1.55], [0.29, 1.2]], vowel: [[0, 'a'], [0.2, 'a'], [0.29, 'u']] },
+  // the harness bites: short, pressed, dropping into creak
+  grunt: { at: 0.26, dur: 0.24, onset: 0.012, release: 0.07, vol: 1, press: 1, breath: 0.08, creak: 1,
+    pitch: [[0, 1.15], [0.05, 1.2], [0.15, 0.85], [0.24, 0.55]], vowel: [[0, 'e'], [0.24, 'u']] },
+  // once the swing settles: a breathy, falling, fed-up "ugh"
+  ugh: { at: 0.62, dur: 0.6, onset: 0.06, release: 0.22, vol: 0.85, press: 0, breath: 0.35, h: 0.08,
+    pitch: [[0, 1.2], [0.1, 1.3], [0.4, 0.95], [0.6, 0.78]], vowel: [[0, 'u'], [0.35, 'u'], [0.6, 'g']] },
+};
+
 export class SoundScape {
   constructor() {
     this.ctx = null;
@@ -37,6 +65,7 @@ export class SoundScape {
     this.verbGain.connect(this.master);
     this.noise = this.noiseBuffer(2, 'white');
     this.brown = this.noiseBuffer(4, 'brown');
+    this.wobble = this.wobbleBuffer(3, 30);
     this.setSound(this.sound);
     this.startAmbience();
   }
@@ -49,6 +78,20 @@ export class SoundScape {
     for (let i = 0; i < d.length; i++) {
       const w = Math.random() * 2 - 1;
       if (kind === 'brown') { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w;
+    }
+    return b;
+  }
+  // smooth random wander in [-1, 1], `rate` new values a second
+  wobbleBuffer(sec, rate) {
+    const ctx = this.ctx;
+    const b = ctx.createBuffer(1, ctx.sampleRate * sec, ctx.sampleRate);
+    const d = b.getChannelData(0);
+    const step = ctx.sampleRate / rate;
+    let a = Math.random() * 2 - 1, z = Math.random() * 2 - 1;
+    for (let i = 0; i < d.length; i++) {
+      const u = (i % step) / step;
+      if (i > 0 && u * step < 1) { a = z; z = Math.random() * 2 - 1; }
+      d[i] = a + (z - a) * (0.5 - 0.5 * Math.cos(Math.PI * u));
     }
     return b;
   }
@@ -203,9 +246,10 @@ export class SoundScape {
   }
 
   // ------------------------------------------------------------------ sfx helpers
-  burst({ dur = 0.1, vol = 0.1, type = 'bandpass', freq = 1000, q = 1, attack = 0.004, freqEnd, dest, verb = 0.1, pan = 0 }) {
+  // `at`: seconds from now, so a sequence of sounds lands on the audio clock
+  burst({ at = 0, dur = 0.1, vol = 0.1, type = 'bandpass', freq = 1000, q = 1, attack = 0.004, freqEnd, dest, verb = 0.1, pan = 0 }) {
     if (!this.ctx || !this.sound) return;
-    const ctx = this.ctx, t = ctx.currentTime;
+    const ctx = this.ctx, t = ctx.currentTime + at;
     const s = ctx.createBufferSource();
     s.buffer = this.noise;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
@@ -222,9 +266,9 @@ export class SoundScape {
     s.start(t, Math.random() * 1.5);
     s.stop(t + dur + 0.05);
   }
-  tone({ f0 = 120, f1 = 70, dur = 0.1, vol = 0.1, type = 'sine', dest, verb = 0 }) {
+  tone({ at = 0, f0 = 120, f1 = 70, dur = 0.1, vol = 0.1, type = 'sine', dest, verb = 0 }) {
     if (!this.ctx || !this.sound) return;
-    const ctx = this.ctx, t = ctx.currentTime;
+    const ctx = this.ctx, t = ctx.currentTime + at;
     const o = ctx.createOscillator();
     o.type = type;
     o.frequency.setValueAtTime(f0, t);
@@ -276,13 +320,98 @@ export class SoundScape {
   chalk() {
     for (let i = 0; i < 3; i++) setTimeout(() => this.burst({ dur: 0.14, vol: 0.055, freq: 2600, q: 0.8, attack: 0.03, verb: 0.05 }), i * 120);
   }
-  breath(out = true, vol = 0.03) {
-    this.burst({ dur: out ? 1.1 : 0.85, vol, freq: out ? 950 : 700, freqEnd: out ? 600 : 1000, q: 0.6, attack: out ? 0.15 : 0.3, verb: 0.05 });
+  breath(out = true, vol = 0.03, at = 0) {
+    this.burst({ at, dur: out ? 1.1 : 0.85, vol, freq: out ? 950 : 700, freqEnd: out ? 600 : 1000, q: 0.6, attack: out ? 0.15 : 0.3, verb: 0.05 });
   }
-  slip() {
+  slip(voice = 'f', kind) {
     this.burst({ dur: 0.25, vol: 0.12, freq: 700, q: 0.8, freqEnd: 300 });
-    setTimeout(() => { this.tone({ f0: 90, f1: 60, dur: 0.3, vol: 0.12 }); this.tone({ f0: 95, f1: 80, dur: 0.4, vol: 0.02, type: 'sawtooth' }); }, 260);
-    setTimeout(() => this.breath(true, 0.05), 700);
+    this.tone({ at: 0.26, f0: 90, f1: 60, dur: 0.3, vol: 0.12 });
+    this.tone({ at: 0.26, f0: 95, f1: 80, dur: 0.4, vol: 0.02, type: 'sawtooth' });
+    if (!kind) {
+      const kinds = Object.keys(CRIES).filter((k) => k !== this.lastCry);
+      kind = kinds[Math.floor(Math.random() * kinds.length)];
+    }
+    this.lastCry = kind;
+    this.cry(kind, voice);
+    if (kind !== 'ugh') this.breath(true, 0.05, 0.7);
+  }
+
+  // A human sound by formant synthesis: a jittery glottal buzz and breath
+  // noise, through a cascade of resonators standing in for the vocal tract.
+  cry(kind, voice = 'f') {
+    if (!this.ctx || !this.sound) return;
+    const ctx = this.ctx, c = CRIES[kind], v = VOICES[voice] || VOICES.f;
+    const t0 = ctx.currentTime + c.at, t1 = t0 + c.dur, h = c.h || 0;
+    const f0 = v.f0 * (0.94 + Math.random() * 0.12); // never quite the same twice
+    const stop = t1 + 0.4;
+    const wob = (amount, param) => {
+      const s = ctx.createBufferSource();
+      s.buffer = this.wobble;
+      const g = ctx.createGain(); g.gain.value = amount;
+      s.connect(g); g.connect(param);
+      s.start(t0, Math.random() * (this.wobble.duration - c.dur - 0.5)); s.stop(stop);
+      return g;
+    };
+
+    // the buzz: pitch contour, jitter, a little shimmer; pressed voices are brighter
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(c.pitch[0][1] * f0, t0);
+    for (const [t, m] of c.pitch) osc.frequency.exponentialRampToValueAtTime(m * f0, t0 + t + 1e-3);
+    const jit = wob(18, osc.detune);
+    if (c.creak) { // the voice breaks up as it bottoms out
+      jit.gain.setValueAtTime(18, t1 - 0.1);
+      jit.gain.linearRampToValueAtTime(140, t1);
+    }
+    const tilt = ctx.createBiquadFilter();
+    tilt.type = 'highshelf'; tilt.frequency.value = 1100;
+    tilt.gain.value = (c.press || 0) * 8 - (c.breath || 0) * 14;
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0, t0);
+    amp.gain.setValueAtTime(0, t0 + h);
+    amp.gain.linearRampToValueAtTime(1, t0 + h + c.onset);
+    amp.gain.setTargetAtTime(0.75, t0 + h + c.onset, c.dur * 0.6);
+    amp.gain.setTargetAtTime(0, t1 - c.release, c.release / 3);
+    const shimmer = ctx.createGain();
+    wob(0.12, shimmer.gain);
+    osc.connect(tilt); tilt.connect(shimmer); shimmer.connect(amp);
+
+    // breath: an "h" lead-in, a share of the voice, and what is left after it
+    const nz = ctx.createBufferSource();
+    nz.buffer = this.noise;
+    const nzg = ctx.createGain();
+    const b = c.breath || 0;
+    nzg.gain.setValueAtTime(0, t0);
+    nzg.gain.linearRampToValueAtTime(h ? 0.5 : b, t0 + (h || c.onset));
+    nzg.gain.linearRampToValueAtTime(b, t0 + h + c.onset + 0.03);
+    nzg.gain.setTargetAtTime(0, t1 - c.release * 0.3, c.release * 0.6);
+    nz.connect(nzg);
+
+    // the tract: four resonant lowpasses in series, each flat below its peak
+    const amt = ctx.createGain();
+    let node = amt;
+    BANDWIDTHS.forEach((bw, i) => {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      c.vowel.forEach(([t, vw], j) => {
+        const hz = VOWELS[vw][i] * v.fs;
+        const q = 20 * Math.log10(hz / (bw * v.fs));
+        if (j === 0) { f.frequency.setValueAtTime(hz, t0); f.Q.setValueAtTime(q, t0); }
+        else { f.frequency.linearRampToValueAtTime(hz, t0 + t); f.Q.linearRampToValueAtTime(q, t0 + t); }
+      });
+      node.connect(f);
+      node = f;
+    });
+    amp.connect(amt); nzg.connect(amt);
+
+    const out = ctx.createGain();
+    out.gain.value = 0.016 * c.vol;
+    node.connect(out);
+    out.connect(this.sfx);
+    const send = ctx.createGain(); send.gain.value = 0.12;
+    out.connect(send); send.connect(this.verb);
+    osc.start(t0); osc.stop(stop);
+    nz.start(t0, Math.random() * 0.5); nz.stop(stop);
   }
   reject() { this.burst({ dur: 0.18, vol: 0.03, freq: 1800, q: 0.7, attack: 0.04 }); }
   top() {
