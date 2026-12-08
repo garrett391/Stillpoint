@@ -1,10 +1,10 @@
 // Small visual touches: chalk puffs, the rope/strap, quiet hint rings.
 import * as THREE from 'three';
-import { softDiscTexture } from './geom.js';
+import { softDisc } from './textures.js';
 
 export class ChalkFX {
   constructor(parent) {
-    this.tex = softDiscTexture(64, 0.0);
+    this.tex = softDisc(0);
     this.pool = [];
     for (let i = 0; i < 48; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, color: '#f6f3ee', transparent: true, opacity: 0, depthWrite: false }));
@@ -67,38 +67,49 @@ export class Strand {
   }
 }
 
-// Thin rings drawn on the wall around holds: reachable, hovered, selected.
+// Reach hints: a hairline ring on the wall around a hold. They fade in and
+// out instead of appearing, and never pulse.
 export class Rings {
   constructor(parent) {
     this.group = new THREE.Group();
     parent.add(this.group);
-    this.geo = new THREE.RingGeometry(0.86, 1, 48);
-    this.pool = [];
-    this.used = 0;
+    this.geo = new THREE.RingGeometry(0.945, 1, 56);
+    this.items = new Map(); // hold id -> { mesh, a, target }
     this._z = new THREE.Vector3(0, 0, 1);
     this._n = new THREE.Vector3();
   }
-  begin() { this.used = 0; }
-  add(h, { color = '#ffffff', opacity = 0.6, scale = 1 } = {}) {
-    let r = this.pool[this.used];
-    if (!r) {
-      r = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, depthTest: true, polygonOffset: true, polygonOffsetFactor: -4 }));
-      r.renderOrder = 5;
-      this.group.add(r);
-      this.pool.push(r);
-    }
-    this.used++;
-    r.visible = true;
-    r.material.color.set(color);
-    r.material.opacity = opacity;
-    const n = this._n.set(h.n.x, h.n.y, h.n.z).normalize();
-    r.quaternion.setFromUnitVectors(this._z, n);
-    const rad = (h.size * 0.62 + 0.045) * scale;
-    r.scale.set(rad, rad, rad);
-    r.position.set(h.x, h.y, h.z).addScaledVector(n, 0.012);
-    return r;
+  clear() {
+    for (const it of this.items.values()) this.group.remove(it.mesh);
+    this.items.clear();
   }
-  end() {
-    for (let i = this.used; i < this.pool.length; i++) this.pool[i].visible = false;
+  // wanted: Map(holdId -> { opacity, color?, scale? })
+  update(holds, wanted, dt) {
+    for (const [id, w] of wanted) {
+      let it = this.items.get(id);
+      if (!it) {
+        const mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+        mesh.renderOrder = 5;
+        const h = holds[id];
+        const n = this._n.set(h.n.x, h.n.y, h.n.z).normalize();
+        mesh.quaternion.setFromUnitVectors(this._z, n);
+        mesh.position.set(h.x, h.y, h.z).addScaledVector(n, 0.006);
+        this.group.add(mesh);
+        it = { mesh, a: 0, s: w.scale || 1, base: h.size * 0.62 + 0.05 };
+        this.items.set(id, it);
+      }
+      it.target = w.opacity;
+      it.mesh.material.color.set(w.color || '#fbf9f4');
+      it.ts = w.scale || 1;
+    }
+    const k = 1 - Math.exp(-dt / 0.16);
+    for (const [id, it] of this.items) {
+      if (!wanted.has(id)) it.target = 0;
+      it.a += (it.target - it.a) * k;
+      it.s += (it.ts - it.s) * k;
+      if (it.target === 0 && it.a < 0.01) { this.group.remove(it.mesh); it.mesh.material.dispose(); this.items.delete(id); continue; }
+      it.mesh.material.opacity = it.a;
+      const r = it.base * it.s;
+      it.mesh.scale.set(r, r, r);
+    }
   }
 }

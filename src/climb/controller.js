@@ -41,6 +41,9 @@ export class ClimberController {
     const lf = this.holds[assign.LF] || this.holds[assign.LH];
     const sol = solvePose(this.dims, this.wall, contactsFor(this.dims, this.assign, this.holds), { x: lf.x + 0.2, y: lf.y + 0.55, th: 0 });
     this.target = sol;
+    this.aim = { x: sol.x, y: sol.y, th: sol.th };
+    this.shift = null;
+    this.sag = 0;
     this.body = { x: sol.x, y: sol.y, th: sol.th, vx: 0, vy: 0, vth: 0 };
     this.mode = 'climb';
     this.grip = 1;
@@ -189,9 +192,16 @@ export class ClimberController {
     this.contactFor(limb, to, toN);
     const dist = fromP.distanceTo(to);
     const hand = isHand(limb);
+    // Look, shift the weight, then move: the body first settles onto the three
+    // limbs that stay, and only then does the fourth let go.
+    const rest = { ...r.assign };
+    delete rest[limb];
+    const from = this.aim;
+    const sh = solvePose(this.dims, this.wall, contactsFor(this.dims, rest, this.holds), { x: from.x, y: from.y, th: from.th }, { iters: 90 });
+    this.shift = { from: { x: from.x, y: from.y, th: from.th }, mid: sh.viol < 0.06 ? sh : r.pose, limb };
     e.anim = {
-      kind: 'move', t: 0, delay: hand ? 0.12 : 0.08, dur: (hand ? 0.36 : 0.3) + dist * (hand ? 0.45 : 0.38),
-      from: fromP, to, toN, lift: hand ? 0.1 + dist * 0.06 : 0.07, hold: holdId,
+      kind: 'move', t: 0, delay: hand ? 0.26 : 0.2, dur: (hand ? 0.44 : 0.36) + dist * (hand ? 0.5 : 0.42),
+      from: fromP, to, toN, lift: hand ? 0.1 + dist * 0.06 : 0.075, hold: holdId,
     };
     const h = this.holds[holdId];
     this.focus.set(h.x, h.y, h.z);
@@ -243,6 +253,7 @@ export class ClimberController {
   slip() {
     if (this.mode !== 'climb') return;
     this.mode = 'fall';
+    this.shift = null;
     this.fallT = 0;
     this.slips++;
     for (const l of LIMBS) { this.eff[l].attached = false; this.eff[l].anim = null; }
@@ -260,6 +271,7 @@ export class ClimberController {
     this.assign = { ...snap.assign };
     this.target = solvePose(this.dims, this.wall, contactsFor(this.dims, this.assign, this.holds), { x: this.body.x, y: this.body.y, th: 0 });
     this.mode = 'recover';
+    this.shift = null;
     this.fallT = 0;
     const order = ['LH', 'RH', 'LF', 'RF'];
     order.forEach((l, i) => {
@@ -303,7 +315,11 @@ export class ClimberController {
             } else {
               this.moves++;
               this.history.push({ assign: { ...this.assign } });
-              if (isHand(l)) B.vy -= 0.22; else B.vy += 0.04;
+              // weight arrives: a small drop onto a hand, a press up off a foot,
+              // then a slow sag as the body relaxes into the new position
+              if (isHand(l)) B.vy -= 0.2; else B.vy += 0.05;
+              this.sag = isHand(l) ? 0.03 : 0.016;
+              if (this.shift && this.shift.limb === l) this.shift = null;
               this.on('place', { limb: l, hold: a.hold, type: this.holds[a.hold].type, pos: e.p.clone() });
               if (this.topId != null && this.assign.LH === this.topId && this.assign.RH === this.topId && !this.npc) {
                 this.mode = 'top';
@@ -355,8 +371,21 @@ export class ClimberController {
     }
 
     // ---- body spring toward the solved pose
-    let tx = this.target.x, ty = this.target.y, tth = this.target.th;
-    let w = 6.2, z = 0.62;
+    // While a limb travels, aim first at the weight-shifted pose, then ease
+    // into the final one as the limb arrives.
+    const A = this.aim;
+    if (this.shift && this.eff[this.shift.limb].anim) {
+      const a = this.eff[this.shift.limb].anim, S = this.shift;
+      const pre = easeInOut(clamp(a.t / (a.delay + a.dur * 0.35), 0, 1));
+      const post = easeInOut(clamp((a.t - a.delay - a.dur * 0.3) / (a.dur * 0.7), 0, 1));
+      const mx = S.from.x + (S.mid.x - S.from.x) * pre, my = S.from.y + (S.mid.y - S.from.y) * pre, mt = S.from.th + (S.mid.th - S.from.th) * pre;
+      A.x = mx + (this.target.x - mx) * post; A.y = my + (this.target.y - my) * post; A.th = mt + (this.target.th - mt) * post;
+    } else {
+      A.x = this.target.x; A.y = this.target.y; A.th = this.target.th;
+    }
+    this.sag *= Math.exp(-dt / 0.9);
+    let tx = A.x, ty = A.y - this.sag, tth = A.th;
+    let w = 5.4, z = 0.74;
     if (this.mode === 'fall') {
       tx = this.fallFrom.x; ty = this.fallFrom.y - 0.45; tth = 0; w = 4.2; z = 0.32;
       this.fallT += dt;
@@ -445,6 +474,7 @@ export class ClimberController {
     }
     this.twist += (tw - this.twist) * damp(dt, 0.15);
     P.twist = this.twist;
+    P.hipTwist = this.twist * 0.35;
     P.breath = this.breath;
     for (const l of ['LH', 'RH']) {
       const e = this.eff[l], o = P.hands[LIMB_INDEX[l]];
@@ -454,7 +484,7 @@ export class ClimberController {
       const e = this.eff[l], o = P.feet[LIMB_INDEX[l]];
       o.toe.copy(e.p); o.n.copy(e.n); o.attached = e.attached;
       if (e.attached || e.anim) {
-        const a = ankleFromToe(d, e.p, e.attached ? e.n : this.back);
+        const a = ankleFromToe(d, e.p, e.attached ? e.n : this.back, sideOf(l));
         o.ankle.set(a.x, a.y, a.z);
       } else {
         o.ankle.copy(e.p).add(this._v2.set(0, 0.06, 0.12));

@@ -179,11 +179,10 @@ export class UI {
   }
   clearToast() { clearTimeout(this.toastTimer); $('toast').classList.remove('show'); }
 
-  showDone({ def, time, moves, slips, best }) {
+  showDone({ def, time, moves, best }) {
     $('doneRoute').textContent = `Route ${def.id} · ${def.name}`;
     $('doneTime').textContent = formatTime(time);
     $('doneMoves').textContent = moves;
-    $('doneSlips').textContent = slips;
     $('doneBest').textContent = best ? formatTime(best) : '—';
     this.show('done');
   }

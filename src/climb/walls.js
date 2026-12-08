@@ -97,35 +97,66 @@ export function makeGymWall(seed = 7) {
 }
 
 // ---------------------------------------------------------------- Crag wall
-// Weathered granite-ish slab leaning back slightly. Smooth noise at several
-// scales; hold geometry sits on top of it.
+// A granite slab leaning gently back. Granite breaks into blocks along joints,
+// so the surface is a set of large, nearly flat facets (each with its own
+// slight tilt) meeting at rounded corners and cracks, over a slow undulation.
 export function makeCragWall(seed = 31) {
   const n1 = makeNoise2D(seed);
   const n2 = makeNoise2D(seed + 11);
   const n3 = makeNoise2D(seed + 23);
   const bounds = { x0: -3.2, x1: 15, y0: 0, y1: 13.5 };
   const mesh = { x0: -7.5, x1: 23, y0: -1.2, y1: 15.5 };
+  // jointing: jittered cells, taller than wide, each a tilted plane
+  const CW = 2.3, CH = 3.1;
+  const cellCache = new Map();
+  const cell = (i, j) => {
+    const key = i * 4099 + j;
+    let c = cellCache.get(key);
+    if (!c) {
+      const r = mulberry32(((i * 73856093) ^ (j * 19349663) ^ (seed * 83492791)) >>> 0);
+      r();
+      c = { x: (i + 0.2 + 0.6 * r()) * CW, y: (j + 0.2 + 0.6 * r()) * CH, a: (r() - 0.5) * 0.2, bx: (r() - 0.5) * 0.1, by: (r() - 0.5) * 0.07 };
+      cellCache.set(key, c);
+    }
+    return c;
+  };
+  // returns { h: blended block height, edge: 0 at a joint → 1 inside a block }
+  function blocks(x, y) {
+    // warp the lookup a little so joints wander instead of running dead straight
+    const wx = x + 0.28 * n2(x / 2.1, y / 2.6), wy = y + 0.3 * n2(x / 2.4 + 7, y / 2.2);
+    const ci = Math.floor(wx / CW), cj = Math.floor(wy / CH);
+    let d1 = 1e9, d2 = 1e9, c1 = null, c2 = null;
+    for (let j = cj - 1; j <= cj + 1; j++) {
+      for (let i = ci - 1; i <= ci + 1; i++) {
+        const c = cell(i, j);
+        const d = Math.hypot((wx - c.x) * 1.25, wy - c.y);
+        if (d < d1) { d2 = d1; c2 = c1; d1 = d; c1 = c; } else if (d < d2) { d2 = d; c2 = c; }
+      }
+    }
+    const plane = (c) => c.a + c.bx * (x - c.x) + c.by * (y - c.y);
+    const gap = d2 - d1;
+    const t = clamp(gap / 0.22, 0, 1);
+    const w = 0.5 + 0.5 * t * t * (3 - 2 * t);
+    return { h: plane(c1) * w + plane(c2) * (1 - w), edge: clamp(gap / 0.09, 0, 1) };
+  }
   function z(x, y) {
     // the face rolls away at the left arete and over the top
     let roll = 0;
     if (x < -3.0) roll -= (-3.0 - x) ** 2 * 0.9 + (-3.0 - x) * 0.3;
     if (y > 13.2) roll -= (y - 13.2) ** 2 * 1.4;
-    const big = 0.6 * fbm(n1, x / 6.0, y / 6.0, 3);
-    const mid = 0.2 * n2(x / 1.5, y / 1.7);
-    const r = 1 - Math.abs(n3(x / 2.4 + 9, y / 0.95));
-    const flake = 0.07 * r * r * r;
-    const fine = 0.03 * n3(x / 0.38, y / 0.42);
-    // gentle horizontal bands, like weathered bedding planes
-    const band = 0.05 * Math.sin(y * 1.9 + 0.8 * n1(x / 3, y / 9));
-    const lean = -0.085 * y; // slab: top leans away from the climber
-    return big + mid + flake + fine + band + lean + roll;
+    const big = 0.42 * fbm(n1, x / 7.0, y / 7.0, 3);
+    const b = blocks(x, y);
+    const joint = -0.022 * (1 - b.edge) ** 2; // joints are slightly recessed
+    const fine = 0.018 * n3(x / 0.5, y / 0.55) + 0.008 * n3(x / 0.17, y / 0.19);
+    const lean = -0.085 * y; // slab: the top leans away from the climber
+    return big + b.h + joint + fine + lean + roll;
   }
   function normal(x, y) {
-    const e = 0.03;
+    const e = 0.04;
     const dzdx = (z(x + e, y) - z(x - e, y)) / (2 * e);
     const dzdy = (z(x, y + e) - z(x, y - e)) / (2 * e);
     const l = Math.hypot(dzdx, dzdy, 1);
     return { x: -dzdx / l, y: -dzdy / l, z: 1 / l };
   }
-  return { kind: 'crag', z, normal, bounds, mesh, top: bounds.y1 };
+  return { kind: 'crag', z, normal, bounds, mesh, top: bounds.y1, joint: (x, y) => blocks(x, y).edge };
 }

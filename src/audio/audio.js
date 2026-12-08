@@ -290,7 +290,7 @@ export class SoundScape {
     if (!this.ctx) return;
     const t = this.ctx.currentTime + 0.4;
     if (this.sound) {
-      for (const [f, v] of [[587.33, 0.04], [880, 0.025], [1174.66, 0.012]]) this.piano(f, t, v, this.sfx);
+      this.piano(293.66, t, 0.03, this.sfx); // one low note, a nod rather than a fanfare
     }
   }
   ui() { this.tone({ f0: 1250, f1: 1200, dur: 0.035, vol: 0.012 }); }

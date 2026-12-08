@@ -13,7 +13,7 @@ let failed = false;
 function gen(def) {
   const wall = walls[def.loc];
   let seed = def.seed, lastErr;
-  for (let attempt = 0; attempt < 12; attempt++) {
+  for (let attempt = 0; attempt < 40; attempt++) {
     try {
       const r = generateRoute({ ...def, seed }, wall, avoid[def.loc]);
       const sims = [1.0, 1.06].map((s) => simulateGrip(r, wall, s, def.pump || 1));
@@ -50,7 +50,7 @@ for (const b of bands) {
 }
 // natural rock features at the crag (not part of any route)
 let tries = 0;
-while (out.decor.crag.length < 170 && tries++ < 4000) {
+while (out.decor.crag.length < 80 && tries++ < 4000) {
   const x = -2.7 + rnd() * 17.2, y = 0.3 + rnd() * 12.2;
   if (avoid.crag.some((h) => Math.hypot(h.x - x, h.y - y) < 0.34)) continue;
   const h = makeHold(walls.crag, x, y, ['edge', 'foot', 'sloper', 'pocket', 'foot', 'edge'][Math.floor(rnd() * 6)], rnd);

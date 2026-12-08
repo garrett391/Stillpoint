@@ -8,7 +8,8 @@
     "routes": "node tools/gen-routes.mjs",
     "build": "esbuild src/main.js --bundle --format=iife --minify --target=es2020 --outfile=game.js",
     "watch": "esbuild src/main.js --bundle --format=iife --sourcemap --target=es2020 --outfile=game.js --watch",
-    "serve": "esbuild --servedir=. --serve=8080"
+    "serve": "esbuild --servedir=. --serve=8080",
+    "preview": "esbuild tools/preview/turnaround.js --bundle --format=iife --outfile=tools/preview/turnaround.bundle.js"
   },
   "dependencies": {
     "three": "^0.187.0"

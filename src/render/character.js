@@ -1,70 +1,149 @@
-// Procedural climber: realistic proportions, simplified surfaces, no face
-// detail beyond planes. Arms and legs are tubes rebuilt every frame from IK so
-// elbows and knees bend smoothly instead of looking like a jointed mannequin.
+// The climber. Realistic proportions, simplified surfaces: a person, not a
+// character. Rigid parts (torso, pelvis, head) are lofted shells; arms and
+// legs are tubes rebuilt from IK every frame so elbows and knees flex as one
+// surface. Clothing edges are drawn per pixel in the material, so a neckline
+// or a hem stays a clean line at any distance.
 import * as THREE from 'three';
-import { loft, BendTube, curve } from './geom.js';
+import { loft, BendTube, curve, resample, scaleStations, chainTube, mergeParts } from './geom.js';
+import { weaveNormal } from './textures.js';
 import { clamp } from '../core/util.js';
 
 export const LOOKS = {
   a: {
-    scale: 1.0, skin: '#d9b498', top: '#6c6e4d', topStyle: 'tank', bottom: '#46464b', bottomStyle: 'crop',
-    hair: '#4b3426', hairStyle: 'pony', limb: 1.0,
+    scale: 1.0, skin: '#d8b196', top: '#6d7050', topStyle: 'tank', bottom: '#47484b', bottomStyle: 'crop',
+    hair: '#4a3427', hairStyle: 'pony', limb: 1.0, shoulders: 1.0, hips: 1.0, waist: 1.0, chest: 1.0,
   },
   b: {
-    scale: 1.06, skin: '#d2aa8c', top: '#c9bea7', topStyle: 'tee', bottom: '#696849', bottomStyle: 'shorts',
-    hair: '#3d2b20', hairStyle: 'short', limb: 1.12,
+    scale: 1.06, skin: '#d2aa8c', top: '#c8bca4', topStyle: 'tee', bottom: '#676648', bottomStyle: 'shorts',
+    hair: '#3b2a20', hairStyle: 'short', limb: 1.1, shoulders: 1.09, hips: 0.93, waist: 1.08, chest: 0.3,
   },
   // background people in the gym
   c: {
-    scale: 1.03, skin: '#c49b7d', top: '#8b9273', topStyle: 'tee', bottom: '#4a4a4e', bottomStyle: 'crop',
-    hair: '#2a2420', hairStyle: 'short', limb: 1.08,
+    scale: 1.03, skin: '#c1977a', top: '#8a9173', topStyle: 'tee', bottom: '#4b4b4f', bottomStyle: 'crop',
+    hair: '#2a2420', hairStyle: 'short', limb: 1.07, shoulders: 1.07, hips: 0.94, waist: 1.06, chest: 0.3,
   },
   d: {
-    scale: 0.98, skin: '#e0bea4', top: '#a58f78', topStyle: 'tank', bottom: '#59574f', bottomStyle: 'crop',
-    hair: '#6b4b34', hairStyle: 'pony', limb: 0.97,
+    scale: 0.98, skin: '#e0bda3', top: '#a48e78', topStyle: 'tank', bottom: '#5a5850', bottomStyle: 'crop',
+    hair: '#6a4a34', hairStyle: 'pony', limb: 0.97, shoulders: 0.98, hips: 1.0, waist: 1.0, chest: 0.9,
   },
 };
 
-const WEB = '#575049', WEB_ACCENT = '#a8865f', BAG = '#b7ac8f', BAG_RIM = '#4c4843';
-const SHOE = '#3a3938', SHOE_RAND = '#ab7a43', SHOE_STRAP = '#2c2b2b';
+const WEB = '#5f5a54', WEB_TRIM = '#9c8667', BAG = '#b3b095', BAG_RIM = '#d8d1c0', BUCKLE = '#8c8d8c';
+const SHOE = '#3d3c3b', SHOE_RAND = '#a8804f', SHOE_STRAP = '#2a2929';
 
-function resample(keys, n) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    const y = keys[0].y + (keys[keys.length - 1].y - keys[0].y) * t;
-    let k = 0;
-    while (k < keys.length - 2 && keys[k + 1].y < y) k++;
-    const a = keys[k], b = keys[k + 1];
-    let f = (y - a.y) / (b.y - a.y);
-    f = f * f * (3 - 2 * f) * 0.5 + f * 0.5;
-    const L = (p) => (a[p] || 0) + ((b[p] || 0) - (a[p] || 0)) * f;
-    out.push({ y, rx: L('rx'), rz: L('rz'), cx: L('cx'), cz: L('cz') });
+// ---------------------------------------------------------------- materials
+// One material for skin + cloth. `garment` is GLSL returning a signed distance
+// in metres at body scale: positive inside the cloth.
+const GARMENTS = {
+  skin: 'return -1.0;',
+  cloth: 'return 1.0;',
+  // scoop neck in front, racerback behind, open at the arms
+  tank: `
+    float ax = abs(p.x);
+    float strap = min(ax - 0.05, 0.44 - p.y);
+    float neckF = 0.298 + ax * ax * 11.0;
+    float neckB = 0.33 + ax * ax * 7.0;
+    float neck = mix(neckF, neckB, smoothstep(-0.025, 0.025, p.z));
+    float d = max(neck - p.y, strap);
+    // armholes curve in toward the shoulder
+    float arm = 0.116 - max(0.0, p.y - 0.266) * 0.22 - ax;
+    d = min(d, max(arm, 0.266 - p.y));
+    return d;`,
+  // crew neck
+  tee: `
+    float ax = abs(p.x);
+    float front = 0.378 + ax * ax * 3.2 - p.y;
+    float back = 0.402 - p.y;
+    return mix(front, back, smoothstep(-0.02, 0.02, p.z));`,
+  // along a limb: cloth from the root down to the hem
+  limb: 'return (uHem - g.x) * uLen;',
+};
+const FACE = `
+  // the quietest indication of a face: brow shadow, closed eye line, mouth
+  float sq(float v) { return v * v; }
+  float faceMarks(vec3 p) {
+    if (p.z > -0.02) return 0.0;
+    float ax = abs(p.x);
+    // a closed lid: a shallow downward arc
+    float ex = (ax - 0.031) / 0.0105;
+    float eye = smoothstep(1.0, 0.75, abs(ex)) * (1.0 - smoothstep(0.0009, 0.0019, abs(p.y - 0.1065 + ex * ex * 0.0022)));
+    float bx = (ax - 0.032) / 0.0145;
+    float brow = smoothstep(1.0, 0.6, abs(bx)) * (1.0 - smoothstep(0.0012, 0.0028, abs(p.y - 0.1262 + bx * bx * 0.002 - (0.032 - ax) * 0.06)));
+    float mx = p.x / 0.0135;
+    float mouth = smoothstep(1.0, 0.6, abs(mx)) * (1.0 - smoothstep(0.0006, 0.0016, abs(p.y - 0.0478)));
+    return eye * 0.5 + brow * 0.0 + mouth * 0.24;
+  }`;
+
+function bodyMaterial(kind, { skin, cloth = '#888888', scale = 1, hem = 0, len = 1, face = false, clothNormal = true } = {}) {
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: '#ffffff', roughness: 0.6, metalness: 0,
+    sheen: 0.35, sheenRoughness: 0.7, sheenColor: new THREE.Color('#fff1e4'),
+  });
+  if (clothNormal && kind !== 'skin') {
+    mat.normalMap = weaveNormal(1);
+    mat.normalScale = new THREE.Vector2(0.22, 0.22);
   }
-  return out;
+  const uniforms = {
+    uSkin: { value: new THREE.Color(skin) }, uCloth: { value: new THREE.Color(cloth) },
+    uScale: { value: scale }, uHem: { value: hem }, uLen: { value: len },
+  };
+  mat.userData.uniforms = uniforms;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aGarment;\nvarying vec3 vLocalPos;\nvarying vec2 vGarment;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocalPos = position;\nvGarment = aGarment;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform vec3 uSkin; uniform vec3 uCloth; uniform float uScale; uniform float uHem; uniform float uLen;
+        varying vec3 vLocalPos; varying vec2 vGarment;
+        float garment(vec3 p, vec2 g) { ${GARMENTS[kind]} }
+        ${face ? FACE : ''}
+        float gMask;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec3 lp = vLocalPos / uScale;
+          float gd = garment(lp, vGarment);
+          float aa = max(fwidth(gd), 1e-5);
+          gMask = smoothstep(-aa, aa, gd);
+          float hemLine = (1.0 - smoothstep(0.0015, 0.0045, abs(gd - 0.005))) * gMask;
+          diffuseColor.rgb = mix(uSkin, uCloth * (1.0 - 0.14 * hemLine), gMask);
+          ${face ? 'diffuseColor.rgb *= 1.0 - 0.62 * faceMarks(lp);' : ''}
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.58, 0.9, gMask);')
+      .replace('#include <normal_fragment_maps>', kind === 'skin' ? '#include <normal_fragment_maps>' : `
+        #ifdef USE_NORMALMAP
+          { vec3 nrm0 = normal;
+            #include <normal_fragment_maps>
+            normal = normalize(mix(nrm0, normal, gMask)); }
+        #endif`);
+  };
+  mat.customProgramCacheKey = () => `body:${kind}:${face ? 1 : 0}`;
+  return mat;
 }
 
-const scaleSt = (st, s) => st.map((o) => ({ y: o.y * s, rx: o.rx * s, rz: o.rz * s, cx: (o.cx || 0) * s, cz: (o.cz || 0) * s }));
-
 function twoBone(root, target, a, b, pole, outMid, outEnd) {
-  const d = new THREE.Vector3().subVectors(target, root);
+  const d = _tb.subVectors(target, root);
   let L = d.length();
   const dir = L > 1e-6 ? d.divideScalar(L) : d.set(0, -1, 0);
   L = clamp(L, Math.abs(a - b) + 1e-3, a + b - 1e-3);
   const cosA = clamp((a * a + L * L - b * b) / (2 * a * L), -1, 1);
   const sinA = Math.sqrt(1 - cosA * cosA);
-  const p = pole.clone().addScaledVector(dir, -pole.dot(dir));
+  const p = _tp.copy(pole).addScaledVector(dir, -pole.dot(dir));
   if (p.lengthSq() < 1e-8) p.set(0, 0, 1);
   p.normalize();
   outMid.copy(root).addScaledVector(dir, a * cosA).addScaledVector(p, a * sinA);
   outEnd.copy(root).addScaledVector(dir, L);
 }
+const _tb = new THREE.Vector3(), _tp = new THREE.Vector3();
 
 const _m = new THREE.Matrix4();
 function basisQuat(x, y, z, q) {
   _m.makeBasis(x, y, z);
   return q.setFromRotationMatrix(_m);
 }
+const UP = new THREE.Vector3(0, 1, 0);
+const AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
 
 export class ClimberModel {
   constructor(lookId = 'a') {
@@ -73,9 +152,9 @@ export class ClimberModel {
     const S = (this.S = L.scale);
     this.group = new THREE.Group();
     this.group.name = 'climber';
-    const mat = (this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 }));
-    const skinMat = (this.skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 }));
-    const mk = (g, m = mat, parent = this.group) => {
+    const flat = (color, rough = 0.85, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, ...extra });
+    const vcol = (rough = 0.85) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0 });
+    const mk = (g, m, parent = this.group) => {
       const mesh = new THREE.Mesh(g, m);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -83,241 +162,284 @@ export class ClimberModel {
       return mesh;
     };
     const skin = L.skin;
+    const skinMat = bodyMaterial('skin', { skin, scale: S });
+    const webMat = flat(WEB, 0.92), trimMat = flat(WEB_TRIM, 0.9);
+    const ls = L.limb, lsq = Math.sqrt(ls);
 
-    // ---------------- pelvis (shorts/pants + harness + chalk bag)
+    // ---------------- pelvis: hips, harness, chalk bag
     this.pelvisG = new THREE.Group();
     this.group.add(this.pelvisG);
+    const hk = L.hips, wk = L.waist;
     const pelvisKeys = [
-      { y: -0.168, rx: 0.02, rz: 0.02, cz: 0.004 },
-      { y: -0.15, rx: 0.065, rz: 0.05, cz: 0.006 },
-      { y: -0.12, rx: 0.115, rz: 0.08, cz: 0.012 },
-      { y: -0.075, rx: 0.145, rz: 0.102, cz: 0.02 },
-      { y: -0.03, rx: 0.152, rz: 0.104, cz: 0.016 },
-      { y: 0.03, rx: 0.145, rz: 0.096, cz: 0.006 },
-      { y: 0.09, rx: 0.124, rz: 0.084, cz: 0.0 },
-      { y: 0.13, rx: 0.106, rz: 0.074, cz: 0.0 },
+      { y: -0.172, rx: 0.03, rz: 0.03, cz: 0.004 },
+      { y: -0.15, rx: 0.075 * hk, rz: 0.058, cz: 0.008 },
+      { y: -0.115, rx: 0.128 * hk, rz: 0.09, cz: 0.014 },
+      { y: -0.07, rx: 0.158 * hk, rz: 0.108, cz: 0.02 },
+      { y: -0.025, rx: 0.164 * hk, rz: 0.108, cz: 0.016 },
+      { y: 0.03, rx: 0.154 * hk, rz: 0.098, cz: 0.007 },
+      { y: 0.085, rx: 0.132 * (hk + wk) / 2, rz: 0.088, cz: 0.001 },
+      { y: 0.13, rx: 0.121 * wk, rz: 0.084, cz: 0.0 },
     ];
-    const pelvisSt = scaleSt(resample(pelvisKeys, 12), S);
-    mk(loft(pelvisSt, { segs: 22, color: L.bottom }), mat, this.pelvisG);
-    // harness waist belt: a band hugging the hips
-    const beltSt = scaleSt([
-      { y: 0.035, rx: 0.152, rz: 0.104, cz: 0.008 },
-      { y: 0.045, rx: 0.156, rz: 0.108, cz: 0.008 },
-      { y: 0.095, rx: 0.144, rz: 0.098, cz: 0.002 },
-      { y: 0.105, rx: 0.14, rz: 0.095, cz: 0.0 },
-    ], S);
-    mk(loft(beltSt, {
-      segs: 26, capTop: false, capBottom: false,
-      color: (x, y) => (y < 0.044 * S || y > 0.098 * S ? WEB_ACCENT : WEB),
-    }), mat, this.pelvisG);
-    // gear loops + belay loop
-    for (const sx of [-1, 1]) {
-      const g = new THREE.TorusGeometry(0.032 * S, 0.006 * S, 6, 14, Math.PI);
-      const m = mk(g, new THREE.MeshStandardMaterial({ color: WEB, roughness: 0.9 }), this.pelvisG);
-      m.position.set(sx * 0.14 * S, 0.035 * S, -0.02 * S);
-      m.rotation.set(Math.PI, sx * 1.2, 0);
-    }
-    // chalk bag at the back
-    const bagG = new THREE.Group();
-    bagG.position.set(0.0, 0.0, 0.142 * S);
-    bagG.rotation.x = 0.12;
-    this.pelvisG.add(bagG);
-    const bag = mk(new THREE.CylinderGeometry(0.052 * S, 0.06 * S, 0.12 * S, 18, 1), new THREE.MeshStandardMaterial({ color: BAG, roughness: 0.95 }), bagG);
-    bag.position.y = -0.02 * S;
-    const rim = mk(new THREE.TorusGeometry(0.052 * S, 0.008 * S, 8, 20), new THREE.MeshStandardMaterial({ color: BAG_RIM, roughness: 0.9 }), bagG);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.04 * S;
-    const brush = mk(new THREE.CylinderGeometry(0.006 * S, 0.006 * S, 0.07 * S, 6), new THREE.MeshStandardMaterial({ color: '#8b7b62', roughness: 0.9 }), bagG);
-    brush.position.set(0.058 * S, 0.0, 0.01 * S);
-    this.hipLocal = [new THREE.Vector3(-0.085 * S, -0.05 * S, 0.005 * S), new THREE.Vector3(0.085 * S, -0.05 * S, 0.005 * S)];
-    this.tieInLocal = new THREE.Vector3(0, 0.02 * S, -0.12 * S);
-    this.bagLocal = new THREE.Vector3(0, 0.07 * S, 0.17 * S);
-
-    // ---------------- chest (torso, neck, head)
-    this.chestG = new THREE.Group();
-    this.group.add(this.chestG);
-    const torsoKeys = [
-      { y: -0.08, rx: 0.128, rz: 0.09, cz: 0 },
-      { y: 0.0, rx: 0.117, rz: 0.084, cz: 0 },
-      { y: 0.08, rx: 0.123, rz: 0.087, cz: -0.004 },
-      { y: 0.16, rx: 0.136, rz: 0.094, cz: -0.01 },
-      { y: 0.24, rx: 0.148, rz: 0.097, cz: -0.012 },
-      { y: 0.3, rx: 0.157, rz: 0.091, cz: -0.006 },
-      { y: 0.345, rx: 0.16, rz: 0.078, cz: 0.002 },
-      { y: 0.38, rx: 0.128, rz: 0.062, cz: 0.006 },
-      { y: 0.405, rx: 0.075, rz: 0.05, cz: 0.008 },
-      { y: 0.425, rx: 0.046, rz: 0.042, cz: 0.008 },
-    ];
-    const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-    const tank = (x, y, z) => {
-      y /= S; x /= S; z /= S;
-      const ax = Math.abs(x);
-      const body = 1 - ss(0.255, 0.285, y);
-      const strap = ss(0.042, 0.06, ax) * (1 - ss(0.09, 0.108, ax)) * (1 - ss(0.412, 0.432, y));
-      const front = Math.max(1 - ss(0.285, 0.315, y), strap);
-      const half = 0.034 + Math.max(0, 0.355 - y) * 0.95;
-      const back = (1 - ss(half - 0.014, half + 0.014, ax)) * (1 - ss(0.412, 0.432, y));
-      const w = ss(-0.03, 0.03, z);
-      return Math.max(body, front + (back - front) * w);
-    };
-    const tee = (x, y) => 1 - ss(0.398, 0.41, y / S);
-    const topFn = L.topStyle === 'tank' ? tank : tee;
-    const skinC = new THREE.Color(skin), topC = new THREE.Color(L.top), mixC = new THREE.Color();
-    const torsoSt = scaleSt(resample(torsoKeys, 34), S);
-    if (L.topStyle === 'tee') for (const s of torsoSt) { if (s.y < 0.39 * S) { s.rx += 0.008 * S; s.rz += 0.008 * S; } }
-    // shirt hem hangs over the pants
-    torsoSt[0].rx += 0.012 * S; torsoSt[0].rz += 0.01 * S;
-    torsoSt[1].rx += 0.008 * S; torsoSt[1].rz += 0.007 * S;
-    this.torso = mk(loft(torsoSt, { segs: 44, color: (x, y, z) => mixC.copy(skinC).lerp(topC, topFn(x, y, z)) }), mat, this.chestG);
-    this.shoulderLocal = [new THREE.Vector3(-0.163 * S, 0.352 * S, 0.006 * S), new THREE.Vector3(0.163 * S, 0.352 * S, 0.006 * S)];
-    // shoulder caps round off the join between torso and arm
-    const capColor = L.topStyle === 'tee' ? L.top : skin;
-    const capR = (L.topStyle === 'tee' ? 0.0545 : 0.0435) * S * L.limb;
-    this.shoulderCaps = this.shoulderLocal.map(() => {
-      const g = new THREE.SphereGeometry(capR, 18, 14);
-      paint(g, capColor);
-      return mk(g, L.topStyle === 'tee' ? mat : skinMat);
-    });
-    // neck
-    const neck = mk(loft(scaleSt([
-      { y: 0.38, rx: 0.05, rz: 0.047, cz: 0.012 },
-      { y: 0.43, rx: 0.046, rz: 0.045, cz: 0.012 },
-      { y: 0.49, rx: 0.044, rz: 0.043, cz: 0.008 },
-    ], S), { segs: 18, color: skin, capTop: false }), skinMat, this.chestG);
-    neck.castShadow = true;
-
-    this.headG = new THREE.Group();
-    this.headG.position.set(0, 0.468 * S, 0.006 * S);
-    this.chestG.add(this.headG);
-    const headKeys = [
-      { y: -0.012, rx: 0.02, rz: 0.025, cz: -0.05 },
-      { y: 0.0, rx: 0.044, rz: 0.055, cz: -0.032 },
-      { y: 0.025, rx: 0.06, rz: 0.075, cz: -0.016 },
-      { y: 0.06, rx: 0.07, rz: 0.09, cz: -0.004 },
-      { y: 0.1, rx: 0.075, rz: 0.097, cz: 0.004 },
-      { y: 0.14, rx: 0.077, rz: 0.098, cz: 0.008 },
-      { y: 0.175, rx: 0.071, rz: 0.088, cz: 0.01 },
-      { y: 0.2, rx: 0.055, rz: 0.069, cz: 0.01 },
-      { y: 0.216, rx: 0.03, rz: 0.04, cz: 0.01 },
-      { y: 0.222, rx: 0.008, rz: 0.01, cz: 0.01 },
-    ];
-    const headSt = scaleSt(resample(headKeys, 22), S);
-    const faceShape = (x, y, z) => {
-      const yy = y / S, xx = x / S;
-      if (z < 0) {
-        // flatter face plane, softly recessed eye line
-        z *= 0.94;
-        const eye = Math.exp(-(((yy - 0.112) / 0.018) ** 2)) * Math.exp(-(((Math.abs(xx) - 0.031) / 0.02) ** 2));
-        z += eye * 0.006 * S;
+    const pelvisSt = scaleStations(resample(pelvisKeys, 16), S);
+    const hipShape = (x, y, z) => {
+      // a little volume behind, so it is a body and not a cylinder
+      if (z > 0) {
+        const k = Math.exp(-(((y / S + 0.065) / 0.06) ** 2)) * Math.exp(-(((Math.abs(x) / S - 0.07) / 0.06) ** 2));
+        z += k * 0.02 * S;
       }
       return [x, y, z];
     };
-    mk(loft(headSt, { segs: 28, color: skin, shape: faceShape }), skinMat, this.headG);
-    // nose
-    const noseSt = scaleSt([
-      { y: 0.07, rx: 0.002, rz: 0.003, cz: -0.103 },
-      { y: 0.074, rx: 0.012, rz: 0.012, cz: -0.1 },
-      { y: 0.09, rx: 0.01, rz: 0.01, cz: -0.098 },
-      { y: 0.115, rx: 0.006, rz: 0.006, cz: -0.094 },
-      { y: 0.122, rx: 0.002, rz: 0.002, cz: -0.092 },
-    ], S);
-    mk(loft(noseSt, { segs: 10, color: skin }), skinMat, this.headG);
+    const bottomMat = bodyMaterial('cloth', { skin, cloth: L.bottom, scale: S });
+    mk(loft(pelvisSt, { segs: 32, shape: hipShape, exponent: 2.25 }), bottomMat, this.pelvisG);
+    // harness waist belt: webbing with a lighter trim edge, sitting on the hips
+    const beltAt = (y, pad = 0.0075) => {
+      let k = 0;
+      while (k < pelvisSt.length - 2 && pelvisSt[k + 1].y < y * S) k++;
+      const a = pelvisSt[k], b = pelvisSt[k + 1], f = clamp((y * S - a.y) / (b.y - a.y), 0, 1);
+      return { y: y * S, rx: a.rx + (b.rx - a.rx) * f + pad * S, rz: a.rz + (b.rz - a.rz) * f + pad * S, cz: a.cz + (b.cz - a.cz) * f };
+    };
+    const beltSt = [0.036, 0.04, 0.0455, 0.0465, 0.066, 0.0855, 0.0865, 0.092, 0.096].map((y) => beltAt(y));
+    for (const i of [0, 8]) { beltSt[i].rx -= 0.005 * S; beltSt[i].rz -= 0.005 * S; }
+    mk(loft(beltSt, {
+      segs: 32, capTop: false, capBottom: false, exponent: 2.25,
+      color: (x, y) => (y < 0.046 * S || y > 0.086 * S ? WEB_TRIM : WEB),
+    }), vcol(0.92), this.pelvisG);
+    const front = beltAt(0.066);
+    // buckle, belay loop, gear loops
+    const buckle = mk(new THREE.BoxGeometry(0.034 * S, 0.036 * S, 0.008 * S), flat(BUCKLE, 0.45, { metalness: 0.7 }), this.pelvisG);
+    buckle.position.set(-0.05 * S, 0.066 * S, front.cz - front.rz * 0.93);
+    buckle.rotation.y = 0.32;
+    const belay = mk(new THREE.TorusGeometry(0.03 * S, 0.0065 * S, 6, 16), trimMat, this.pelvisG);
+    belay.scale.set(0.5, 1.25, 1);
+    belay.rotation.y = Math.PI / 2;
+    belay.position.set(0, 0.012 * S, front.cz - front.rz - 0.012 * S);
     for (const sx of [-1, 1]) {
-      const ear = mk(new THREE.SphereGeometry(0.02 * S, 10, 8), skinMat, this.headG);
-      paint(ear.geometry, skin);
-      ear.position.set(sx * 0.074 * S, 0.095 * S, 0.012 * S);
-      ear.scale.set(0.45, 1.2, 0.8);
+      for (const zo of [-0.035, 0.05]) {
+        const m = mk(new THREE.TorusGeometry(0.03 * S, 0.0045 * S, 5, 12, Math.PI), webMat, this.pelvisG);
+        m.position.set(sx * (front.rx * 0.97), 0.04 * S, zo * S);
+        m.rotation.set(Math.PI, sx * (Math.PI / 2 - zo * 4), 0);
+        m.scale.set(1, 1.2, 0.5);
+      }
     }
-    // hair: an open cap from the crown down to a hairline
-    const hairMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, side: THREE.DoubleSide });
+    // chalk bag: canvas, fleece rim, hanging at the small of the back
+    const bagG = new THREE.Group();
+    bagG.position.set(0.012 * S, -0.03 * S, front.cz + front.rz + 0.046 * S);
+    bagG.rotation.x = 0.1;
+    this.pelvisG.add(bagG);
+    const prof = [[0.0, -0.07], [0.03, -0.07], [0.043, -0.058], [0.049, -0.02], [0.048, 0.03], [0.05, 0.042]].map(([r, y]) => new THREE.Vector2(r * S, y * S));
+    const bagGeo = new THREE.LatheGeometry(prof, 22);
+    { const uv = bagGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * 2); }
+    mk(bagGeo, flat(BAG, 0.97, { normalMap: weaveNormal(1), normalScale: new THREE.Vector2(0.18, 0.18) }), bagG);
+    const rim = mk(new THREE.TorusGeometry(0.048 * S, 0.0075 * S, 8, 22), flat(BAG_RIM, 1), bagG);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.044 * S;
+    const inside = mk(new THREE.CircleGeometry(0.044 * S, 18), flat('#e9e5dc', 1), bagG);
+    inside.rotation.x = -Math.PI / 2;
+    inside.position.y = 0.034 * S;
+    inside.castShadow = false;
+    const cord = mk(new THREE.TorusGeometry(0.012 * S, 0.003 * S, 5, 10), webMat, bagG);
+    cord.position.set(0, 0.052 * S, -0.043 * S);
+    this.hipLocal = [new THREE.Vector3(-0.088 * S * hk, -0.05 * S, 0.006 * S), new THREE.Vector3(0.088 * S * hk, -0.05 * S, 0.006 * S)];
+    this.tieInLocal = new THREE.Vector3(0, -0.02 * S, front.cz - front.rz - 0.02 * S);
+    this.bagLocal = new THREE.Vector3(0.012 * S, 0.04 * S, front.cz + front.rz + 0.06 * S);
+
+    // ---------------- chest: torso, neck, head
+    this.chestG = new THREE.Group();
+    this.group.add(this.chestG);
+    const sk = L.shoulders;
+    const torsoKeys = [
+      { y: -0.04, rx: 0.13 * wk, rz: 0.091, cz: 0 },
+      { y: 0.0, rx: 0.1225 * wk, rz: 0.086, cz: 0 },
+      { y: 0.08, rx: 0.126 * wk, rz: 0.089, cz: -0.004 },
+      { y: 0.16, rx: 0.138 * (wk + sk) / 2, rz: 0.097, cz: -0.009 },
+      { y: 0.24, rx: 0.15 * sk, rz: 0.1, cz: -0.011 },
+      { y: 0.3, rx: 0.158 * sk, rz: 0.094, cz: -0.006 },
+      { y: 0.345, rx: 0.157 * sk, rz: 0.08, cz: 0.002 },
+      { y: 0.378, rx: 0.128 * sk, rz: 0.064, cz: 0.006 },
+      { y: 0.404, rx: 0.082, rz: 0.053, cz: 0.008 },
+      { y: 0.426, rx: 0.05, rz: 0.045, cz: 0.009 },
+    ];
+    const tee = L.topStyle === 'tee';
+    const torsoSt = scaleStations(resample(torsoKeys, 40), S);
+    if (tee) for (const s of torsoSt) { if (s.y < 0.392 * S) { s.rx += 0.007 * S; s.rz += 0.007 * S; } }
+    // the top is tucked under the harness: below the waist it follows the hips
+    for (const s of torsoSt) {
+      const yp = s.y / S + 0.1;
+      if (yp > 0.135) continue;
+      const h = beltAt(yp, 0.0035);
+      const k = clamp((0.135 - yp) / 0.03, 0, 1);
+      s.rx += (h.rx - s.rx) * k; s.rz += (h.rz - s.rz) * k; s.cz += (h.cz - s.cz) * k;
+    }
+    const chest = L.chest;
+    const torsoShape = (x, y, z) => {
+      const yy = y / S, ax = Math.abs(x) / S;
+      if (z < 0) {
+        // soft chest volume
+        const k = Math.exp(-(((yy - 0.235) / 0.055) ** 2)) * Math.exp(-(((ax - 0.07) / 0.055) ** 2));
+        z -= k * 0.02 * chest * S;
+      } else {
+        // shoulder blades and the dip of the spine
+        const k = Math.exp(-(((yy - 0.27) / 0.07) ** 2)) * Math.exp(-(((ax - 0.075) / 0.05) ** 2));
+        z += k * 0.008 * S;
+        z -= Math.exp(-((ax / 0.022) ** 2)) * 0.006 * S * clamp((yy - 0.02) / 0.1, 0, 1) * clamp((0.36 - yy) / 0.08, 0, 1);
+      }
+      return [x, y, z];
+    };
+    const topMat = bodyMaterial(L.topStyle, { skin, cloth: L.top, scale: S });
+    this.torso = mk(loft(torsoSt, { segs: 56, shape: torsoShape, exponent: 2.3 }), topMat, this.chestG);
+    this.shoulderLocal = [new THREE.Vector3(-0.161 * S * sk, 0.343 * S, 0.006 * S), new THREE.Vector3(0.161 * S * sk, 0.343 * S, 0.006 * S)];
+    // deltoids: rounded caps that follow the upper arm
+    const sleeveMat = bodyMaterial('cloth', { skin, cloth: L.top, scale: S });
+    const capR = (tee ? 0.0515 : 0.0465) * S * ls;
+    this.shoulderCaps = [0, 1].map(() => mk(new THREE.SphereGeometry(capR, 20, 14), tee ? sleeveMat : skinMat));
+    // neck
+    mk(loft(scaleStations([
+      { y: 0.372, rx: 0.056, rz: 0.05, cz: 0.012 },
+      { y: 0.405, rx: 0.05, rz: 0.047, cz: 0.012 },
+      { y: 0.445, rx: 0.046, rz: 0.045, cz: 0.011 },
+      { y: 0.5, rx: 0.045, rz: 0.044, cz: 0.008 },
+    ], S), { segs: 20, capTop: false }), skinMat, this.chestG);
+
+    this.headG = new THREE.Group();
+    this.headG.position.set(0, 0.47 * S, 0.006 * S);
+    this.chestG.add(this.headG);
+    const headKeys = [
+      { y: -0.014, rx: 0.014, rz: 0.02, cz: -0.056 },
+      { y: 0.0, rx: 0.031, rz: 0.05, cz: -0.039 },
+      { y: 0.022, rx: 0.048, rz: 0.071, cz: -0.02 },
+      { y: 0.055, rx: 0.0635, rz: 0.088, cz: -0.006 },
+      { y: 0.095, rx: 0.0735, rz: 0.096, cz: 0.003 },
+      { y: 0.135, rx: 0.076, rz: 0.098, cz: 0.008 },
+      { y: 0.172, rx: 0.071, rz: 0.089, cz: 0.01 },
+      { y: 0.198, rx: 0.056, rz: 0.07, cz: 0.01 },
+      { y: 0.215, rx: 0.031, rz: 0.04, cz: 0.01 },
+      { y: 0.222, rx: 0.008, rz: 0.01, cz: 0.01 },
+    ];
+    const headSt = scaleStations(resample(headKeys, 34), S);
+    const G2 = (v, c, w) => Math.exp(-(((v - c) / w) ** 2));
+    const faceShape = (x, y, z, u, phi, s) => {
+      const yy = y / S, xx = x / S, ax = Math.abs(xx);
+      const frontness = clamp(-(z - s.cz) / (s.rz || 1), 0, 1);
+      if (frontness > 0) {
+        let dz = 0;
+        // a flatter facial plane than a sphere would give
+        dz += 0.006 * frontness * frontness;
+        // brow, eye sockets, cheekbones, the bridge and tip of the nose, lips, chin
+        dz -= 0.002 * G2(yy, 0.128, 0.014) * G2(ax, 0.03, 0.03);
+        dz += 0.0024 * G2(yy, 0.108, 0.012) * G2(ax, 0.031, 0.018);
+        dz -= 0.003 * G2(yy, 0.082, 0.02) * G2(ax, 0.044, 0.02);
+        const along = clamp((0.126 - yy) / 0.05, 0, 1);
+        const nose = G2(xx, 0, 0.0075 + 0.006 * along) * (0.0035 + 0.0115 * along * along) * (yy > 0.076 ? clamp((0.134 - yy) / 0.012, 0, 1) : G2(yy, 0.076, 0.009));
+        dz -= nose;
+        dz -= 0.0032 * G2(yy, 0.05, 0.008) * G2(xx, 0, 0.022);
+        dz += 0.0016 * G2(yy, 0.0375, 0.005) * G2(xx, 0, 0.03);
+        dz -= 0.004 * G2(yy, 0.016, 0.014) * G2(xx, 0, 0.022);
+        z += dz * S * frontness;
+      }
+      return [x, y, z];
+    };
+    mk(loft(headSt, { segs: 72, shape: faceShape, exponent: 2.08 }), bodyMaterial('skin', { skin, scale: S, face: true }), this.headG);
+    for (const sx of [-1, 1]) {
+      const eg = new THREE.SphereGeometry(0.019 * S, 12, 10);
+      eg.scale(0.42, 1.3, 0.85);
+      const ear = mk(eg, skinMat, this.headG);
+      ear.position.set(sx * 0.0745 * S, 0.094 * S, 0.014 * S);
+      ear.rotation.y = sx * 0.25;
+    }
+    // hair
+    const hairMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide });
     const pony = L.hairStyle === 'pony';
-    mk(hairCap(headSt, S, pony ? { front: 0.172, side: 0.112, back: 0.028, puff: 0.0, tousle: 0 } : { front: 0.176, side: 0.128, back: 0.05, puff: 0.006, tousle: 0.008 }, L.hair), hairMat, this.headG);
+    mk(hairCap(headSt, S, pony
+      ? { front: 0.174, side: 0.116, back: 0.034, thick: 0.0065, tousle: 0.001, sweep: 1 }
+      : { front: 0.178, side: 0.132, back: 0.05, thick: 0.014, tousle: 0.011, sweep: 0 }, L.hair), hairMat, this.headG);
     this.pony = null;
-    if (L.hairStyle === 'pony') {
-      const tie = mk(new THREE.TorusGeometry(0.018 * S, 0.006 * S, 6, 12), new THREE.MeshStandardMaterial({ color: '#2f2d2b', roughness: 0.8 }), this.headG);
-      tie.position.set(0, 0.135 * S, 0.103 * S);
+    if (pony) {
+      const tie = mk(new THREE.TorusGeometry(0.017 * S, 0.0055 * S, 6, 12), flat('#2f2d2b', 0.8), this.headG);
+      tie.position.set(0, 0.138 * S, 0.106 * S);
       tie.rotation.x = 0.9;
       const ponyTube = new BendTube({
-        radial: 10, rows: 16, color: () => L.hair,
-        profile: curve([[0, 0.022 * S], [0.25, 0.03 * S], [0.6, 0.026 * S], [0.9, 0.014 * S], [1, 0.004 * S]]),
-        flat: 0.75,
+        radial: 10, rows: 18, color: (u) => shadeHex(L.hair, 0.92 + 0.1 * Math.sin(u * 9)),
+        profile: curve([[0, 0.02 * S], [0.22, 0.031 * S], [0.6, 0.027 * S], [0.9, 0.014 * S], [1, 0.003 * S]]),
+        flat: 0.72, round: 0.05,
       });
       this.ponyMesh = mk(ponyTube.geometry, hairMat);
       this.ponyMesh.frustumCulled = false;
       this.pony = {
         tube: ponyTube,
-        baseLocal: new THREE.Vector3(0, 0.132 * S, 0.112 * S),
+        baseLocal: new THREE.Vector3(0, 0.136 * S, 0.114 * S),
         base: new THREE.Vector3(), mid: new THREE.Vector3(), tip: new THREE.Vector3(),
         pMid: new THREE.Vector3(), pTip: new THREE.Vector3(), init: false,
       };
     }
 
     // ---------------- arms
-    const ls = L.limb;
-    const up = curve([[0, 0.043], [0.14, 0.046], [0.5, 0.04], [0.88, 0.034], [1, 0.032]]);
-    const fo = curve([[0, 0.032], [0.18, 0.036], [0.55, 0.03], [1, 0.022]]);
-    const sleeve = L.topStyle === 'tee';
+    const up = curve([[0, 0.0462], [0.2, 0.0465], [0.55, 0.041], [0.9, 0.035], [1, 0.034]]);
+    const fo = curve([[0, 0.034], [0.2, 0.0385], [0.6, 0.031], [1, 0.0235]]);
+    this.upperArm = 0.29 * S;
+    this.foreArm = 0.32 * S;
+    this.wristAt = 0.218 * S;
+    const armLen = this.upperArm + this.wristAt;
+    const sleeveU = 0.17 * S / armLen;
+    const armMat = bodyMaterial('limb', { skin, cloth: L.top, scale: S, hem: tee ? sleeveU : -1, len: armLen });
     this.arms = [0, 1].map(() => {
       const t = new BendTube({
-        radial: 12, rows: 28,
-        profile: (u, seg, lt) => S * ls * (seg === 0 ? up(lt) + (sleeve && lt < 0.42 ? 0.011 : 0) : fo(lt)),
-        color: (u) => (sleeve && u < 0.2 ? L.top : skin),
+        radial: 14, rows: 30, round: 0.05 * S,
+        profile: (u, seg, lt) => S * ls * (seg === 0 ? up(lt) + (tee ? 0.005 * (1 - clamp((u - sleeveU + 0.02) / 0.02, 0, 1)) : 0) : fo(lt)),
+        flat: (u) => 1 - 0.2 * clamp((u - 0.72) / 0.28, 0, 1),
       });
-      const m = mk(t.geometry, skinMat);
+      const m = mk(t.geometry, armMat);
       m.frustumCulled = false;
       return t;
     });
-    this.upperArm = 0.29 * S;
-    this.foreArm = 0.32 * S;
-    this.wristAt = 0.235 * S;
-
-    // hands with a curl morph target
+    // hands: real fingers, one morph from open to gripping
     this.hands = [-1, 1].map((side) => {
-      const g = handGeometry(S * Math.sqrt(ls) * 1.12, skin, side);
-      const m = mk(g, skinMat);
+      const m = mk(handGeometry(S * lsq * 1.04, side), skinMat);
       m.morphTargetInfluences = [0];
       return m;
     });
 
     // ---------------- legs
-    const th = curve([[0, 0.082], [0.2, 0.077], [0.6, 0.064], [1, 0.05]]);
-    const sh = curve([[0, 0.05], [0.25, 0.053], [0.6, 0.042], [1, 0.03]]);
+    const th = curve([[0, 0.087], [0.22, 0.083], [0.62, 0.068], [1, 0.053]]);
+    const sh = curve([[0, 0.053], [0.26, 0.057], [0.62, 0.044], [1, 0.033]]);
     const crop = L.bottomStyle === 'crop';
-    const legLen = 0.43 + 0.42;
+    this.thigh = 0.43 * S;
+    this.shin = 0.42 * S;
+    const legLen = this.thigh + this.shin;
+    const hemU = crop ? (0.43 + 0.42 * 0.56) / 0.85 : (0.43 * 0.66) / 0.85;
+    const legMat = bodyMaterial('limb', { skin, cloth: L.bottom, scale: S, hem: hemU, len: legLen });
     this.legs = [0, 1].map(() => {
       const t = new BendTube({
-        radial: 14, rows: 32,
+        radial: 16, rows: 36, round: 0.065 * S,
         profile: (u, seg, lt) => {
           const base = seg === 0 ? th(lt) : sh(lt);
-          let cloth = 0;
-          if (crop) cloth = seg === 0 || lt < 0.58 ? 0.009 : 0;
-          else cloth = seg === 0 && lt < 0.8 ? 0.016 + (lt > 0.6 ? (lt - 0.6) * 0.03 : 0) : 0;
-          return S * Math.sqrt(ls) * (base + cloth);
-        },
-        color: (u) => {
-          const s = u * legLen;
-          if (crop) return s < 0.43 + 0.42 * 0.585 ? L.bottom : skin;
-          return s < 0.43 * 0.805 ? L.bottom : skin;
+          // cloth sits a little proud of the skin, looser at the hem of shorts
+          const inside = 1 - clamp((u - hemU + 0.012) / 0.012, 0, 1);
+          const cloth = inside * (crop ? 0.006 : 0.007 + 0.007 * clamp(u / hemU, 0, 1));
+          return S * lsq * (base + cloth);
         },
       });
-      const m = mk(t.geometry, mat);
+      const m = mk(t.geometry, legMat);
       m.frustumCulled = false;
       return t;
     });
-    this.thigh = 0.43 * S;
-    this.shin = 0.42 * S;
     this.legLoops = [0, 1].map(() => {
-      const m = mk(new THREE.TorusGeometry(0.088 * S * Math.sqrt(ls), 0.011 * S, 6, 22), new THREE.MeshStandardMaterial({ color: WEB, roughness: 0.9 }));
-      return m;
+      const g = new THREE.TorusGeometry((th(0.26) + 0.0062) * S * lsq, 0.003 * S, 6, 28);
+      g.scale(1, 1, 5.5); // a band of webbing rather than a cord
+      return mk(g, webMat);
+    });
+    this.risers = [0, 1].map(() => {
+      const g = new THREE.CylinderGeometry(0.004 * S, 0.004 * S, 1, 5);
+      g.translate(0, 0.5, 0);
+      return mk(g, webMat);
     });
 
     // shoes
-    this.shoes = [-1, 1].map(() => {
+    const shoeMat = vcol(0.8);
+    this.shoes = [-1, 1].map((side) => {
       const outer = new THREE.Group();
       this.group.add(outer);
-      const g = shoeGeometry(S);
-      const m = mk(g, mat, outer);
-      m.rotation.x = Math.atan2(0.064, 0.178);
+      const m = mk(shoeGeometry(S, side), shoeMat, outer);
+      m.rotation.x = Math.atan2(0.06, 0.178);
       return outer;
     });
 
@@ -325,6 +447,7 @@ export class ClimberModel {
     this._v = Array.from({ length: 12 }, () => new THREE.Vector3());
     this._q = new THREE.Quaternion();
     this._headQ = new THREE.Quaternion();
+    this._e = new THREE.Euler(0, 0, 0, 'YXZ');
     this.shoulders = [new THREE.Vector3(), new THREE.Vector3()];
     this.hips = [new THREE.Vector3(), new THREE.Vector3()];
     this.elbows = [new THREE.Vector3(), new THREE.Vector3()];
@@ -343,55 +466,69 @@ export class ClimberModel {
     return out.copy(this.bagLocal).applyMatrix4(this.pelvisG.matrix);
   }
 
-  // pose: see ClimberController.computeRenderPose
+  // pose: see ClimberController.updateRender
   update(pose, dt) {
     const S = this.S;
-    const [X, Y, Z, Xc, Yc, Zc, tmp, tmp2, pole, mid, end] = this._v;
+    const [X, Y, Z, Xc, Yc, Zc, tmp, tmp2, pole, mid, end, raise] = this._v;
     // pelvis
     Y.copy(pose.pelvisUp).normalize();
     Z.copy(pose.back).addScaledVector(Y, -pose.back.dot(Y)).normalize();
     X.crossVectors(Y, Z).normalize();
     basisQuat(X, Y, Z, this.pelvisG.quaternion);
+    if (pose.hipTwist) this.pelvisG.quaternion.multiply(this._q.setFromAxisAngle(AXIS_Y, pose.hipTwist));
     this.pelvisG.position.copy(pose.pelvis);
     this.pelvisG.updateMatrix();
+    X.set(1, 0, 0).applyQuaternion(this.pelvisG.quaternion);
+    Z.set(0, 0, 1).applyQuaternion(this.pelvisG.quaternion);
     // chest
     Yc.copy(pose.chestUp).normalize();
     Zc.copy(pose.back).addScaledVector(Yc, -pose.back.dot(Yc)).normalize();
     Xc.crossVectors(Yc, Zc).normalize();
     basisQuat(Xc, Yc, Zc, this.chestG.quaternion);
-    if (pose.twist) this.chestG.quaternion.multiply(this._q.setFromAxisAngle(tmp.set(0, 1, 0), pose.twist));
+    if (pose.twist) this.chestG.quaternion.multiply(this._q.setFromAxisAngle(AXIS_Y, pose.twist));
     this.chestG.position.copy(pose.pelvis).addScaledVector(Y, 0.1 * S);
     const b = Math.sin(pose.breath || 0);
-    this.chestG.scale.set(1 + 0.008 * b, 1 + 0.004 * b, 1 + 0.014 * b);
+    this.chestG.scale.set(1 + 0.007 * b, 1 + 0.003 * b, 1 + 0.016 * b);
     this.chestG.updateMatrix();
+    Xc.set(1, 0, 0).applyQuaternion(this.chestG.quaternion);
+    Zc.set(0, 0, 1).applyQuaternion(this.chestG.quaternion);
 
     // arms
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1;
       const h = pose.hands[i];
       const sp = this.shoulders[i].copy(this.shoulderLocal[i]).applyMatrix4(this.chestG.matrix);
+      // the shoulder girdle rises and closes in as the arm goes overhead
+      raise.subVectors(h.p, sp);
+      const rl = raise.length() || 1;
+      const lift = clamp(raise.dot(Yc) / rl, 0, 1);
+      sp.addScaledVector(Yc, 0.034 * S * lift).addScaledVector(Xc, -side * 0.018 * S * lift);
       const below = clamp((sp.y - h.p.y) / 0.4, -1, 1);
-      pole.copy(Xc).multiplyScalar(side * (0.75 - 0.35 * Math.max(0, below)))
-        .addScaledVector(Yc, -0.55 + 0.9 * Math.max(0, below))
-        .addScaledVector(Zc, 0.55 + 0.3 * Math.max(0, below));
+      pole.copy(Xc).multiplyScalar(side * (0.8 - 0.35 * Math.max(0, below)))
+        .addScaledVector(Yc, -0.6 + 0.9 * Math.max(0, below))
+        .addScaledVector(Zc, 0.5 + 0.3 * Math.max(0, below));
       if (pose.elbowPole) pole.copy(pose.elbowPole).x *= side;
       twoBone(sp, h.p, this.upperArm, this.foreArm, pole, this.elbows[i], this.handEnds[i]);
       const dir = tmp.subVectors(this.handEnds[i], this.elbows[i]).normalize();
       this.wrists[i].copy(this.elbows[i]).addScaledVector(dir, this.wristAt);
       this.arms[i].update(sp, this.elbows[i], this.wrists[i], Zc);
       const ad = tmp2.subVectors(this.elbows[i], sp).normalize();
-      this.shoulderCaps[i].position.copy(sp).addScaledVector(ad, 0.003 * S);
-      // hand orientation
+      const cap = this.shoulderCaps[i];
+      cap.position.copy(sp);
+      cap.quaternion.setFromUnitVectors(AXIS_Y, ad);
+      // hand: fingers continue the forearm, the palm faces the hold
       const hand = this.hands[i];
       const hy = tmp2.copy(dir);
-      if (h.attached) hy.lerp(tmp.set(0, 1, 0), 0.35).normalize();
-      const hz = mid.copy(h.attached ? h.n : Zc);
-      hz.addScaledVector(hy, -hz.dot(hy)).normalize();
+      if (h.attached) hy.lerp(UP, 0.4).normalize();
+      const hz = h.attached || h.reaching ? mid.copy(h.n) : mid.copy(Xc).multiplyScalar(side).addScaledVector(Zc, 0.35);
+      hz.addScaledVector(hy, -hz.dot(hy));
+      if (hz.lengthSq() < 1e-6) hz.copy(Zc);
+      hz.normalize();
       const hx = end.crossVectors(hy, hz).normalize();
       basisQuat(hx, hy, hz, hand.quaternion);
       hand.position.copy(this.wrists[i]);
-      const target = h.attached ? 1 : h.reaching ? 0.1 : 0.35;
-      this.curl[i] += (target - this.curl[i]) * Math.min(1, dt * 10);
+      const target = h.attached ? 1 : h.reaching ? 0.12 : 0.4;
+      this.curl[i] += (target - this.curl[i]) * Math.min(1, dt * 11);
       hand.morphTargetInfluences[0] = this.curl[i];
     }
 
@@ -400,16 +537,25 @@ export class ClimberModel {
       const side = i === 0 ? -1 : 1;
       const f = pose.feet[i];
       const hp = this.hips[i].copy(this.hipLocal[i]).applyMatrix4(this.pelvisG.matrix);
-      pole.copy(X).multiplyScalar(side * 0.6).addScaledVector(Z, 1.0).addScaledVector(Y, 0.08);
+      // knees open outward and stay off the wall
+      pole.copy(X).multiplyScalar(side * 1.0).addScaledVector(Z, 0.55).addScaledVector(Y, 0.1);
       if (pose.kneePole) pole.copy(pose.kneePole).x *= side;
       twoBone(hp, f.ankle, this.thigh, this.shin, pole, this.knees[i], this.ankles[i]);
       this.legs[i].update(hp, this.knees[i], this.ankles[i], Z);
-      // leg loop around upper thigh
+      // leg loop around the upper thigh, riser strap up to the belt
       const loop = this.legLoops[i];
       const td = tmp.subVectors(this.knees[i], hp).normalize();
-      loop.position.copy(hp).addScaledVector(td, 0.075 * S);
-      loop.quaternion.setFromUnitVectors(tmp2.set(0, 0, 1), td);
-      // shoe: forward axis toward the toe
+      loop.position.copy(hp).addScaledVector(td, 0.112 * S);
+      loop.quaternion.setFromUnitVectors(AXIS_Z, td);
+      const riser = this.risers[i];
+      const r0 = tmp2.copy(loop.position).addScaledVector(Z, 0.08 * S);
+      const r1 = mid.set(side * 0.085 * S, 0.04 * S, 0.1 * S).applyMatrix4(this.pelvisG.matrix);
+      riser.position.copy(r0);
+      end.subVectors(r1, r0);
+      const rlen = end.length() || 1e-3;
+      riser.quaternion.setFromUnitVectors(AXIS_Y, end.divideScalar(rlen));
+      riser.scale.set(1, rlen, 1);
+      // shoe: forward axis from the ankle toward the toe
       const shoe = this.shoes[i];
       const F = tmp.subVectors(f.toe, this.ankles[i]);
       if (F.lengthSq() < 1e-6) F.set(0, -0.3, -1);
@@ -422,19 +568,17 @@ export class ClimberModel {
       shoe.position.copy(this.ankles[i]);
     }
 
-    // head look
+    // head: the eyes go to the next hold before the hand does
     if (pose.look) {
-      // look target is in climber-group space; head position in same space
       const hw = tmp.copy(this.headG.position).applyMatrix4(this.chestG.matrix);
       const d = tmp2.subVectors(pose.look, hw).applyQuaternion(this._q.copy(this.chestG.quaternion).invert());
-      const yaw = clamp(-Math.atan2(d.x, -d.z), -0.9, 0.9);
-      const pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.45, 0.55);
-      const e = new THREE.Euler(pitch, yaw, 0, 'YXZ');
-      this._headQ.setFromEuler(e);
-      this.headG.quaternion.slerp(this._headQ, Math.min(1, dt * 3.5));
+      const yaw = clamp(-Math.atan2(d.x, -d.z), -0.95, 0.95);
+      const pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.5, 0.6);
+      this._headQ.setFromEuler(this._e.set(pitch, yaw, 0));
+      this.headG.quaternion.slerp(this._headQ, Math.min(1, dt * 3.2));
     }
 
-    // ponytail secondary motion (verlet in climber space)
+    // ponytail: two verlet points behind the head
     if (this.pony) {
       const P = this.pony;
       this.headG.updateMatrix();
@@ -448,9 +592,9 @@ export class ClimberModel {
       }
       const sdt = Math.min(dt, 1 / 30);
       for (const [p, pp] of [[P.mid, P.pMid], [P.tip, P.pTip]]) {
-        const vx = (p.x - pp.x) * 0.93, vy = (p.y - pp.y) * 0.93, vz = (p.z - pp.z) * 0.93;
+        const vx = (p.x - pp.x) * 0.92, vy = (p.y - pp.y) * 0.92, vz = (p.z - pp.z) * 0.92;
         pp.copy(p);
-        p.x += vx; p.y += vy - 9.8 * sdt * sdt; p.z += vz + 0.6 * sdt * sdt;
+        p.x += vx; p.y += vy - 9.8 * sdt * sdt; p.z += vz;
       }
       for (let k = 0; k < 3; k++) {
         constrain(P.base, P.mid, 0.09 * S, true);
@@ -458,10 +602,10 @@ export class ClimberModel {
         for (const p of [P.mid, P.tip]) {
           const d = tmp2.subVectors(p, hc);
           const l = d.length();
-          if (l < 0.11 * S) p.copy(hc).addScaledVector(d.normalize(), 0.11 * S);
-          // keep it behind the shoulders
+          if (l < 0.112 * S) p.copy(hc).addScaledVector(d.normalize(), 0.112 * S);
+          // keep it behind the neck and shoulders
           const back = tmp2.subVectors(p, this.chestG.position).dot(Zc);
-          if (back < 0.07 * S) p.addScaledVector(Zc, 0.07 * S - back);
+          if (back < 0.085 * S) p.addScaledVector(Zc, 0.085 * S - back);
         }
       }
       P.tube.update(P.base, P.mid, P.tip, Zc);
@@ -478,14 +622,14 @@ function constrain(a, b, len, pinA) {
   else { a.addScaledVector(d, diff * 0.3); b.addScaledVector(d, -diff * 0.7); }
 }
 
-function paint(g, hex) {
-  const c = new THREE.Color(hex);
-  const n = g.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+const _sc = new THREE.Color();
+function shadeHex(hex, k) {
+  _sc.set(hex);
+  return new THREE.Color(_sc.r * k, _sc.g * k, _sc.b * k);
 }
 
+// Hair as a shell over the skull, from the crown down to a hairline that
+// varies around the head. `tousle` roughens short hair into soft clumps.
 function hairCap(headSt, S, o, hex) {
   const prof = (y) => {
     let k = 0;
@@ -495,22 +639,32 @@ function hairCap(headSt, S, o, hex) {
     return { rx: a.rx + (b.rx - a.rx) * f, rz: a.rz + (b.rz - a.rz) * f, cz: a.cz + (b.cz - a.cz) * f };
   };
   const crown = headSt[headSt.length - 1].y;
-  const rows = 22, segs = 40, ring = segs + 1;
+  const rows = 26, segs = 56, ring = segs + 1;
   const pos = [], col = [], idx = [];
   const c = new THREE.Color(hex);
   for (let i = 0; i < rows; i++) {
     const t = i / (rows - 1);
     for (let j = 0; j < ring; j++) {
       const phi = (j / segs) * Math.PI * 2;
-      const fr = -Math.sin(phi);
-      const hl = (fr > 0 ? o.side + (o.front - o.side) * Math.pow(fr, 1.4) : o.side + (o.back - o.side) * Math.pow(-fr, 1.1)) * S;
-      const y = crown + 0.004 * S - (crown + 0.004 * S - hl) * Math.pow(t, 0.85);
+      const fr = -Math.sin(phi); // 1 at the face, -1 at the nape
+      const side = Math.abs(Math.cos(phi));
+      // hairline: high over the forehead, dipping at the temples, low at the nape
+      let hl = fr > 0 ? o.side + (o.front - o.side) * Math.pow(fr, 1.5) : o.side + (o.back - o.side) * Math.pow(-fr, 1.1);
+      if (fr > 0) hl -= 0.012 * Math.exp(-(((side - 0.72) / 0.16) ** 2));
+      hl *= S;
+      const top = crown + o.thick * S * 0.5;
+      const y = top - (top - hl) * Math.pow(t, 0.85);
       const p = prof(Math.min(y, crown));
-      const tz = o.tousle ? o.tousle * S * (0.5 + 0.5 * Math.sin(phi * 9 + t * 7) * Math.cos(phi * 4 - t * 11)) * (1 - t * 0.6) : 0;
-      const k = 1.065 + (o.puff * S) / Math.max(p.rx, 0.01) * (1 - t * 0.5);
-      const edge = t > 0.92 ? 1 - (t - 0.92) * 0.25 : 1;
-      pos.push(Math.cos(phi) * (p.rx * k + 0.003 * S + tz) * edge, y + (i === 0 ? 0.004 * S : 0), p.cz + Math.sin(phi) * (p.rz * k + 0.004 * S + tz) * edge);
-      const shade = 0.92 + 0.08 * Math.sin(phi * 14 + t * 3);
+      const clump = o.tousle ? o.tousle * S * (0.5 + 0.5 * Math.sin(phi * 11 + t * 6) * Math.cos(phi * 5 - t * 9)) * (1 - t * 0.5) : 0;
+      // volume: fullest on top, tapering to nothing at the hairline
+      const vol = o.thick * S * (0.45 + 0.55 * Math.sin(Math.min(1, t * 1.3) * Math.PI * 0.5)) * (1 - Math.pow(t, 6) * 0.93);
+      const k = 1.012;
+      const x = Math.cos(phi) * (p.rx * k + vol + clump);
+      const z = p.cz + Math.sin(phi) * (p.rz * k + vol + clump);
+      pos.push(x, y + (i === 0 ? 0.002 * S : 0), z);
+      // strands: streaks that run from the crown, swept back for tied hair
+      const streak = Math.sin(phi * 17 + t * (o.sweep ? 1.5 : 5)) * 0.5 + Math.sin(phi * 41 + t * 3) * 0.3;
+      const shade = 0.93 + 0.07 * streak;
       col.push(c.r * shade, c.g * shade, c.b * shade);
     }
   }
@@ -525,68 +679,102 @@ function hairCap(headSt, S, o, hex) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
+  const n = g.attributes.normal;
+  for (let i = 0; i < rows; i++) {
+    const a = i * ring, b2 = a + segs;
+    const x = n.getX(a) + n.getX(b2), y = n.getY(a) + n.getY(b2), z = n.getZ(a) + n.getZ(b2);
+    const l = Math.hypot(x, y, z) || 1;
+    n.setXYZ(a, x / l, y / l, z / l); n.setXYZ(b2, x / l, y / l, z / l);
+  }
   return g;
 }
 
-function handGeometry(S, skin, side) {
-  const keys = [
-    { y: 0.0, rx: 0.024, rz: 0.017 },
-    { y: 0.03, rx: 0.035, rz: 0.019 },
-    { y: 0.07, rx: 0.041, rz: 0.016 },
-    { y: 0.1, rx: 0.039, rz: 0.014 },
-    { y: 0.13, rx: 0.034, rz: 0.012 },
-    { y: 0.152, rx: 0.024, rz: 0.009 },
-    { y: 0.162, rx: 0.008, rz: 0.005 },
-  ];
-  const st = scaleSt(resample(keys, 12), S);
-  const curlShape = (amt) => (x, y, z) => {
-    // thumb bulge on the inner side
-    const ys = y / S;
-    if (ys > 0.015 && ys < 0.07 && x * -side > 0) {
-      const k = Math.sin(((ys - 0.015) / 0.055) * Math.PI);
-      x += -side * 0.012 * S * k;
-      z -= 0.006 * S * k;
+// A hand with four fingers and a thumb. Local frame: origin at the wrist, +Y
+// toward the fingertips, -Z is the palm. One morph target curls it to a grip.
+function handGeometry(k, side) {
+  const tx = -side; // thumb side
+  const V = (x, y, z) => new THREE.Vector3(x * k, y * k, z * k);
+  const build = (curl) => {
+    const parts = [];
+    // palm: a flattened, slightly cupped pad
+    const palmSt = [
+      { y: 0.0, rx: 0.0255, rz: 0.0165 },
+      { y: 0.02, rx: 0.033, rz: 0.0175 },
+      { y: 0.05, rx: 0.04, rz: 0.016 },
+      { y: 0.08, rx: 0.0415, rz: 0.014 },
+      { y: 0.094, rx: 0.039, rz: 0.011 },
+    ].map((s) => ({ y: s.y * k, rx: s.rx * k, rz: s.rz * k, cz: -curl * 0.004 * k * (s.y / 0.094) }));
+    const pg = loft(palmSt, { segs: 14, exponent: 3 });
+    parts.push({ pos: Array.from(pg.attributes.position.array), idx: Array.from(pg.index.array) });
+    // fingers: index → little
+    const fx = [0.029, 0.0098, -0.0092, -0.0272];
+    const flen = [0.07, 0.078, 0.072, 0.057];
+    const open = [0.14, 0.2, 0.14], grip = [0.5, 1.25, 0.75];
+    for (let f = 0; f < 4; f++) {
+      const L = flen[f], seg = [L * 0.46, L * 0.3, L * 0.24];
+      const r0 = 0.0088 - f * 0.0003 - (f === 3 ? 0.0009 : 0);
+      const pts = [], rad = [];
+      let p = V(tx * fx[f], 0.088 - Math.abs(f - 1.2) * 0.003, -curl * 0.004);
+      let ang = 0;
+      const splay = (1 - curl) * (f - 1.5) * -0.05 * tx;
+      pts.push(p.clone()); rad.push(r0 * k);
+      for (let s = 0; s < 3; s++) {
+        ang += open[s] + (grip[s] - open[s]) * curl * (f === 3 ? 1.06 : 1);
+        const d = new THREE.Vector3(Math.sin(splay), Math.cos(ang), -Math.sin(ang)).normalize();
+        const half = p.clone().addScaledVector(d, seg[s] * k * 0.5);
+        p = p.clone().addScaledVector(d, seg[s] * k);
+        pts.push(half); rad.push((r0 - s * 0.0008) * k);
+        pts.push(p.clone()); rad.push((r0 - (s + 1) * 0.0008 + (s < 2 ? 0.0004 : -0.0004)) * k);
+      }
+      parts.push(chainTube(pts, rad, { radial: 7, up: new THREE.Vector3(1, 0, 0), flat: 0.9 }));
     }
-    const pivot = 0.075 * S;
-    if (y > pivot) {
-      const a = amt * ((y - pivot) / (0.09 * S)) * 1.4;
-      const dy = y - pivot;
-      const ny = pivot + dy * Math.cos(a) + z * Math.sin(a);
-      const nz = z * Math.cos(a) - dy * Math.sin(a);
-      return [x, ny, nz];
+    // thumb: opposes the fingers when gripping
+    {
+      const base = V(tx * 0.026, 0.022, -0.006 - curl * 0.004);
+      const d0 = new THREE.Vector3(tx * (0.78 - 0.3 * curl), 0.6 + 0.1 * curl, -0.2 - 0.55 * curl).normalize();
+      const d1 = new THREE.Vector3(tx * (0.5 - 0.45 * curl), 0.85, -0.2 - 0.75 * curl).normalize();
+      const p1 = base.clone().addScaledVector(d0, 0.036 * k);
+      const p2 = p1.clone().addScaledVector(d1, 0.03 * k);
+      const pts = [base, base.clone().lerp(p1, 0.5), p1, p1.clone().lerp(p2, 0.5), p2];
+      parts.push(chainTube(pts, [0.0125, 0.0112, 0.0102, 0.0094, 0.0082].map((r) => r * k), { radial: 7, up: new THREE.Vector3(0, 0.3, 1).normalize(), flat: 0.92 }));
     }
-    return [x, y, z];
+    return mergeParts(parts);
   };
-  const open = loft(st, { segs: 14, color: skin, shape: curlShape(0.15) });
-  const curled = loft(st, { segs: 14, color: skin, shape: curlShape(1.0) });
+  const open = build(0);
+  const curled = build(1);
   open.morphAttributes.position = [curled.attributes.position];
   open.morphAttributes.normal = [curled.attributes.normal];
+  open.morphTargetsRelative = false;
   return open;
 }
 
-function shoeGeometry(S) {
-  // built along local -Z (toe forward), origin at the ankle
+// A climbing shoe: low, asymmetric, pointed toe, rubber rand, two straps.
+// Built along local -Z (toe forward) with the origin at the ankle.
+function shoeGeometry(S, side) {
   const keys = [
-    { f: -0.078, rx: 0.02, ry: 0.025, cy: -0.035 },
-    { f: -0.068, rx: 0.031, ry: 0.042, cy: -0.031 },
-    { f: -0.04, rx: 0.037, ry: 0.052, cy: -0.026 },
-    { f: 0.0, rx: 0.039, ry: 0.05, cy: -0.028 },
-    { f: 0.05, rx: 0.043, ry: 0.039, cy: -0.04 },
-    { f: 0.1, rx: 0.042, ry: 0.031, cy: -0.05 },
-    { f: 0.14, rx: 0.034, ry: 0.023, cy: -0.058 },
-    { f: 0.163, rx: 0.021, ry: 0.015, cy: -0.062 },
-    { f: 0.176, rx: 0.007, ry: 0.006, cy: -0.064 },
+    { f: -0.076, rx: 0.019, ry: 0.024, cy: -0.034, cx: 0 },
+    { f: -0.068, rx: 0.03, ry: 0.041, cy: -0.031, cx: 0 },
+    { f: -0.045, rx: 0.036, ry: 0.052, cy: -0.026, cx: 0 },
+    { f: -0.012, rx: 0.039, ry: 0.052, cy: -0.027, cx: 0 },
+    { f: 0.02, rx: 0.041, ry: 0.045, cy: -0.033, cx: 0 },
+    { f: 0.055, rx: 0.043, ry: 0.038, cy: -0.041, cx: 0.002 },
+    { f: 0.09, rx: 0.043, ry: 0.032, cy: -0.048, cx: 0.004 },
+    { f: 0.125, rx: 0.038, ry: 0.026, cy: -0.055, cx: 0.008 },
+    { f: 0.152, rx: 0.028, ry: 0.019, cy: -0.06, cx: 0.012 },
+    { f: 0.17, rx: 0.016, ry: 0.012, cy: -0.063, cx: 0.015 },
+    { f: 0.178, rx: 0.005, ry: 0.005, cy: -0.064, cx: 0.016 },
   ];
-  // reuse loft along Y then rotate so +Y -> -Z
-  const st = keys.map((k) => ({ y: k.f * S, rx: k.rx * S, rz: k.ry * S, cz: k.cy * S }));
+  const strapRows = new Set([4, 6]);
+  // big toe on the inside: the point of the shoe leans toward the other foot
+  const st = keys.map((k) => ({ y: k.f * S, rx: k.rx * S, rz: k.ry * S, cz: k.cy * S, cx: -side * k.cx * S }));
+  const segs = 24;
   const g = loft(st, {
-    segs: 18,
-    color: (x, y, z) => {
-      const f = y / S, h = z / S; // h is height (before rotation)
-      const sole = keys.reduce((a, k) => (Math.abs(k.f - f) < Math.abs(a.f - f) ? k : a), keys[0]);
-      const rel = (h - sole.cy) / sole.ry;
-      if (rel < -0.45 || f > 0.15) return SHOE_RAND;
-      if (f > 0.02 && f < 0.07 && rel > 0.55) return SHOE_STRAP;
+    segs, exponent: 2.2,
+    color: (x, y, z, u, phi) => {
+      const row = Math.round(u * (keys.length - 1));
+      const down = -Math.sin(phi); // 1 under the sole, -1 over the top of the foot
+      if (down > 0.3 || row >= keys.length - 2) return SHOE_RAND;
+      if (strapRows.has(row) && down < -0.35) return SHOE_STRAP;
       return SHOE;
     },
   });

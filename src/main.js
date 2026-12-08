@@ -1,22 +1,22 @@
 // Stillpoint — entry point: renderer, scene, state machine, input, camera.
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Pipeline, captureEnvironment } from './render/pipeline.js';
 import { makeGymWall, makeCragWall } from './climb/walls.js';
 import { ROUTES, PALETTE, routeById, nextRoute } from './climb/routes-def.js';
 import { ROUTE_DATA } from './climb/routes-data.js';
 import { makeDims, LIMBS, isHand } from './climb/body.js';
 import { ClimberController } from './climb/controller.js';
 import { ClimberModel, LOOKS } from './render/character.js';
-import { buildHoldsMesh, buildTape, buildTicks } from './render/holds.js';
-import { buildGym, buildAutoBelay } from './render/gym.js';
+import { buildHoldsMesh, buildTape, buildHoldDecals } from './render/holds.js';
+import { buildGym, buildAutoBelay, ROOM } from './render/gym.js';
 import { buildCrag } from './render/crag.js';
 import { ChalkFX, Strand, Rings } from './render/fx.js';
 import { SoundScape } from './audio/audio.js';
 import { UI } from './ui/ui.js';
-import { clamp, damp, easeInOut } from './core/util.js';
+import { clamp, easeInOut } from './core/util.js';
 
 // ------------------------------------------------------------------ storage
-const KEY = 'stillpoint.v1';
+const KEY = 'stillpoint.v2';
 const store = {
   data: { best: {}, look: 'a', sound: true, music: true, hints: true, tut: 0, last: '1-1' },
   load() { try { Object.assign(this.data, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* private mode */ } },
@@ -55,19 +55,10 @@ const maxPR = Math.min(window.devicePixelRatio || 1, 2);
 let pixelRatio = isMobile ? Math.min(maxPR, 1.75) : maxPR;
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight, false);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.05, 9000);
-{
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  pmrem.dispose();
-}
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 9000);
+const pipeline = new Pipeline(renderer, scene, camera, { quality: params.get('q') || (isMobile ? 'low' : 'high') });
 const hemi = new THREE.HemisphereLight('#ffffff', '#888888', 1);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight('#ffffff', 2);
@@ -75,7 +66,7 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
 sun.shadow.bias = -0.0003;
 sun.shadow.normalBias = 0.025;
-sun.shadow.radius = 3;
+sun.shadow.radius = 4;
 const SC = sun.shadow.camera;
 SC.near = 1; SC.far = 60;
 scene.add(sun, sun.target);
@@ -93,6 +84,7 @@ audio.music = store.data.music;
 const walls = { gym: makeGymWall(7), crag: makeCragWall(31) };
 const envs = {};
 const fxRoot = new THREE.Group();
+fxRoot.userData.noAO = true;
 scene.add(fxRoot);
 const chalkFX = new ChalkFX(fxRoot);
 const rings = new Rings(fxRoot);
@@ -102,43 +94,55 @@ function ensureEnv(loc) {
   const wall = walls[loc];
   const E = loc === 'gym' ? buildGym(wall) : buildCrag(wall);
   E.loc = loc;
-  E.camOff = loc === 'gym' ? 0.75 : 2.1;
+  const lightDir = E.env.sun.dir;
   if (loc === 'gym') {
-    E.group.add(buildHoldsMesh(ROUTE_DATA.decor.gym, { colorOf: (h) => PALETTE[h.color], chalk: 0.45, seed: 5 }));
+    const sets = [{ holds: ROUTE_DATA.decor.gym, colorOf: (h) => PALETTE[h.color], chalk: 0.4, seed: 5, haze: 0.25 }];
     for (const def of ROUTES.filter((r) => r.loc === 'gym')) {
       const d = ROUTE_DATA.routes[def.id];
-      E.group.add(buildHoldsMesh(d.holds, { colorOf: () => PALETTE[def.color], chalk: 0.65, seed: def.seed }));
-      E.group.add(buildTape(d.holds, PALETTE[def.color]));
-      const top = d.holds[d.top];
-      E.group.add(buildAutoBelay(top.x, wall.top - 0.3, wall.z(top.x, wall.top - 0.3)));
+      sets.push({ holds: d.holds, colorOf: () => PALETTE[def.color], chalk: 0.6, seed: def.seed, haze: 0.5, tape: PALETTE[def.color], top: d.holds[d.top] });
     }
-    const npcData = ROUTE_DATA.npc;
-    E.group.add(buildHoldsMesh(npcData.holds, { colorOf: () => PALETTE.moss, chalk: 0.6, seed: 77 }));
-    E.group.add(buildTape(npcData.holds, PALETTE.moss));
-    const nt = npcData.holds[npcData.top];
-    E.group.add(buildAutoBelay(nt.x, wall.top - 0.3, wall.z(nt.x, wall.top - 0.3)));
+    const npc = ROUTE_DATA.npc;
+    sets.push({ holds: npc.holds, colorOf: () => PALETTE.moss, chalk: 0.55, seed: 77, haze: 0.45, tape: PALETTE.moss, top: npc.holds[npc.top] });
+    for (const s of sets) {
+      E.group.add(buildHoldsMesh(s.holds, s));
+      E.group.add(buildHoldDecals(s.holds, { lightDir, chalk: s.haze, seed: s.seed }));
+      if (s.tape) E.group.add(buildTape(s.holds, s.tape));
+      if (s.top) E.group.add(buildAutoBelay(s.top.x, wall.top - 0.3, wall.z(s.top.x, wall.top - 0.3)));
+    }
     E.people = makeGymPeople(E, wall);
   } else {
-    E.group.add(buildHoldsMesh(ROUTE_DATA.decor.crag, { colorOf: () => '#928c83', rock: true, chalk: 0.0, seed: 6 }));
+    E.group.add(buildHoldsMesh(ROUTE_DATA.decor.crag, { colorOf: E.rockColor, rock: true, chalk: 0, seed: 6, material: E.rockMaterial }));
     for (const def of ROUTES.filter((r) => r.loc === 'crag')) {
       const d = ROUTE_DATA.routes[def.id];
-      E.group.add(buildHoldsMesh(d.holds, { colorOf: () => '#a6987f', rock: true, chalk: 0.55, seed: def.seed }));
-      // anchor bolts
-      const top = d.holds[d.top];
-      const ax = top.x + 0.12, ay = top.y + 0.75;
-      const n = walls.crag.normal(ax, ay);
-      for (const dx of [-0.12, 0.12]) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.007, 6, 14), new THREE.MeshStandardMaterial({ color: '#8d8f91', roughness: 0.5, metalness: 0.4 }));
-        ring.position.set(ax + dx, ay, walls.crag.z(ax + dx, ay) + 0.02);
-        ring.lookAt(ring.position.clone().add(new THREE.Vector3(n.x, n.y, n.z)));
-        E.group.add(ring);
-      }
+      E.group.add(buildHoldsMesh(d.holds, { colorOf: E.rockColor, rock: true, chalk: 0.7, seed: def.seed, material: E.rockMaterial }));
+      E.group.add(buildHoldDecals(d.holds, { lightDir, chalk: 0.6, shadow: 0.2, seed: def.seed }));
+      E.group.add(buildAnchor(wall, d.holds[d.top]));
     }
   }
   E.group.visible = false;
   scene.add(E.group);
   envs[loc] = E;
   return E;
+}
+
+// Two bolts and rings above the last hold of an outdoor route.
+function anchorPoint(wall, top) {
+  const ax = top.x + 0.12, ay = top.y + 0.75;
+  return new THREE.Vector3(ax, ay, wall.z(ax, ay));
+}
+function buildAnchor(wall, top) {
+  const g = new THREE.Group();
+  const a = anchorPoint(wall, top);
+  const mat = new THREE.MeshStandardMaterial({ color: '#8d8f91', roughness: 0.45, metalness: 0.7 });
+  for (const dx of [-0.12, 0.12]) {
+    const n = wall.normal(a.x + dx, a.y);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 8, 18), mat);
+    ring.position.set(a.x + dx, a.y, wall.z(a.x + dx, a.y) + 0.02);
+    ring.lookAt(ring.position.clone().add(new THREE.Vector3(n.x, n.y, n.z)));
+    ring.castShadow = true;
+    g.add(ring);
+  }
+  return g;
 }
 
 function showEnv(loc) {
@@ -152,9 +156,19 @@ function showEnv(loc) {
   hemi.intensity = env.hemi.intensity;
   sun.color.set(env.sun.color);
   sun.intensity = env.sun.intensity;
+  sun.shadow.radius = env.sun.radius ?? 4;
   sunDir.copy(env.sun.dir);
-  scene.environmentIntensity = env.envIntensity;
   renderer.toneMappingExposure = env.exposure;
+  // light the scene with its own surroundings
+  if (!E.envMap) {
+    scene.environment = null;
+    sun.position.copy(E.probe).addScaledVector(sunDir, 25);
+    sun.target.position.copy(E.probe);
+    sun.target.updateMatrixWorld();
+    E.envMap = captureEnvironment(renderer, scene, E.probe, { hide: [fxRoot, ...(G.model ? [G.model.group] : []), ...(E.hideInProbe || [])] });
+  }
+  scene.environment = E.envMap;
+  scene.environmentIntensity = env.envIntensity;
   audio.setEnv(loc);
   G.E = E;
   return E;
@@ -254,19 +268,19 @@ function loadRoute(id, { preview = true, keepState = false } = {}) {
     G.strand = new Strand(scene, { color: '#6f7d86', flat: true });
     G.strand2 = null;
   } else {
-    const ax = top.x + 0.12, ay = top.y + 0.75;
-    G.anchor = new THREE.Vector3(ax, ay - 0.03, wall.z(ax, ay) + 0.05);
+    const ap = anchorPoint(wall, top);
+    const ax = ap.x, ay = ap.y;
+    G.anchor = new THREE.Vector3(ax, ay - 0.03, ap.z + 0.05);
     G.strand = new Strand(scene, { color: '#93876f', radius: 0.0055 });
     G.strand2 = new Strand(scene, { color: '#93876f', radius: 0.0055 });
     G.strand2.set(G.anchor.clone().add(new THREE.Vector3(0.05, 0, 0.02)), new THREE.Vector3(ax + 0.55, 0.05, wall.z(ax + 0.55, 0.3) + 0.55));
   }
-  if (G.ticks) { G.ticks.parent?.remove(G.ticks); G.ticks = null; }
-  if (def.loc === 'crag') { G.ticks = buildTicks(data.holds); E.group.add(G.ticks); }
   G.timer = 0;
   G._ai = 0;
   G.selected = null;
   G.hover = null;
   G.matchHinted = false;
+  rings.clear();
   camState.off.set(0, 0);
   camState.zoom = 1;
   ui.setRoute(def);
@@ -363,7 +377,7 @@ function finishRoute() {
   const t = G.timer;
   if (!prev || t < prev) store.data.best[G.def.id] = Math.round(t * 10) / 10;
   store.save();
-  G.result = { def: G.def, time: t, moves: G.C.moves, slips: G.C.slips, best: store.data.best[G.def.id] };
+  G.result = { def: G.def, time: t, moves: G.C.moves, best: prev && prev < t ? prev : null };
   selectLimb(null);
 }
 
@@ -496,60 +510,77 @@ function onResize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  pipeline.resize();
 }
 
 // ------------------------------------------------------------------ camera
-const tmpV = new THREE.Vector3();
+// A thoughtful observer: it stands a little to one side, moves slowly, and is
+// never surprised. Each state is a "shot" (where to look, from how far, from
+// what angle); the camera eases between shots with a critically damped spring.
 const desiredPos = new THREE.Vector3();
 const desiredLook = new THREE.Vector3();
+const camVel = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+const _cv = new THREE.Vector3();
 function baseDist() {
+  // fit about 3.6 m of wall vertically, or 2.7 m across on a narrow screen
   const t = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  return Math.max(3.5 / t, 2.7 / (t * camera.aspect));
+  return Math.max(3.6 / t, 2.7 / (t * camera.aspect));
+}
+// Critically damped follow: no overshoot, no snap.
+function follow(cur, vel, target, smoothTime, dt) {
+  const w = 2 / Math.max(1e-3, smoothTime);
+  const x = w * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  _cv.subVectors(cur, target);
+  const tx = (vel.x + w * _cv.x) * dt, ty = (vel.y + w * _cv.y) * dt, tz = (vel.z + w * _cv.z) * dt;
+  vel.set((vel.x - w * tx) * e, (vel.y - w * ty) * e, (vel.z - w * tz) * e);
+  cur.set(target.x + (_cv.x + tx) * e, target.y + (_cv.y + ty) * e, target.z + (_cv.z + tz) * e);
 }
 function updateCamera(dt) {
   camState.t += dt;
   const C = G.C, wall = G.wall;
   if (!C) return;
-  const E = G.E;
-  let fx, fy, dist = baseDist() * camState.zoom, off = E.camOff, up = 0.35, tau = 0.9, tauL = 0.55;
+  const gym = G.def.loc === 'gym';
+  const portrait = camera.aspect < 0.8;
   const startY = G.data.holds[G.data.start.LH].y - 0.4;
   const topY = G.data.holds[G.data.top].y;
+  const side = gym ? (G.def.x > 0 ? -1 : 1) : 1; // stand toward the open side of the room
+  let fx = C.body.x, fy = C.body.y + (portrait ? 0.95 : 0.55);
+  let dist = baseDist() * camState.zoom, yaw = 0.15 * side, rise = 0.25, smooth = 1.1;
   if (camState.offHold > 0) camState.offHold -= dt;
-  else camState.off.multiplyScalar(1 - damp(dt, 1.1));
+  else camState.off.multiplyScalar(Math.exp(-dt / 1.4));
   switch (G.state) {
     case 'preview': {
-      const k = easeInOut(clamp(G.previewT / 4.2, 0, 1));
+      // read the route from the top down, the way you would from the mat
+      const k = easeInOut(clamp(G.previewT / 5.2, 0, 1));
       fx = G.def.x + (C.body.x - G.def.x) * k;
-      fy = topY - 0.6 + (C.body.y + (camera.aspect < 0.8 ? 0.95 : 0.5) - (topY - 0.6)) * k;
-      dist *= 1.3 - 0.3 * k;
-      tau = 0.35; tauL = 0.3;
+      fy = topY - 0.5 + (fy - (topY - 0.5)) * k;
+      dist *= 1.35 - 0.35 * k;
+      smooth = 0.6;
       break;
     }
     case 'topped':
     case 'done': {
-      const k = easeInOut(clamp(G.doneT / 3.5, 0, 1));
-      fx = C.body.x;
-      fy = C.body.y + 0.3 + (((startY + topY) / 2 + 0.6) - (C.body.y + 0.3)) * k;
-      dist *= 1 + 1.15 * k;
-      off *= 1 + 0.8 * k;
-      tau = 1.6; tauL = 1.3;
+      const k = easeInOut(clamp(G.doneT / 6, 0, 1));
+      fy += ((startY + topY) / 2 + 0.4 - fy) * k;
+      dist *= 1 + 1.25 * k;
+      yaw += 0.2 * side * k;
+      rise += 0.5 * k;
+      smooth = 1.8;
       break;
     }
     case 'title':
     case 'menu': {
+      // an architect's view: the wall in three-quarter, the room behind it
       const wide = camera.aspect > 1.1;
-      fx = C.body.x + (wide ? -1.5 : 0) + Math.sin(camState.t * 0.05) * 0.4;
-      fy = wide ? 2.4 : 1.3;
-      dist *= 1.55;
-      off = E.camOff + Math.sin(camState.t * 0.04) * 1.8;
-      up = 0.6;
-      tau = 1.4; tauL = 1.2;
+      fx = C.body.x + (wide ? -side * 1.2 : 0);
+      fy = wide ? 2.7 : 2.0;
+      dist *= wide ? 1.75 : 1.5;
+      yaw = side * (0.52 + Math.sin(camState.t * 0.035) * 0.05);
+      rise = -0.6;
+      smooth = 2.2;
       break;
     }
-    default: {
-      fx = C.body.x;
-      fy = C.body.y + (camera.aspect < 0.8 ? 0.95 : 0.5);
-    }
+    default:
   }
   if (G.state === 'climb' || G.state === 'topped' || G.state === 'paused') {
     camState.off.y = clamp(camState.off.y, startY - 1 - fy, topY + 1.2 - fy);
@@ -559,17 +590,23 @@ function updateCamera(dt) {
   }
   const fz = wall.z(clamp(fx, wall.bounds.x0, wall.bounds.x1), clamp(fy, 0.1, wall.top - 0.1));
   desiredLook.set(fx, fy, fz + 0.15);
-  desiredPos.set(fx + off * (dist / 5), fy + up, fz + dist);
+  desiredPos.set(fx + Math.sin(yaw) * dist, fy + rise, fz + Math.cos(yaw) * dist);
+  // stay inside the room / above the ground
+  if (gym) {
+    desiredPos.x = clamp(desiredPos.x, ROOM.x0 + 0.8, ROOM.x1 - 0.8);
+    desiredPos.z = Math.min(desiredPos.z, ROOM.z1 - 0.8);
+    desiredPos.y = clamp(desiredPos.y, 0.9, ROOM.eave - 0.6);
+  } else desiredPos.y = Math.max(desiredPos.y, 1.0);
   if (G.state !== 'paused') {
-    camState.pos.lerp(desiredPos, damp(dt, tau));
-    camState.look.lerp(desiredLook, damp(dt, tauL));
+    follow(camState.pos, camVel.pos, desiredPos, smooth, dt);
+    follow(camState.look, camVel.look, desiredLook, smooth * 0.8, dt);
   }
   camera.position.copy(camState.pos);
   camera.lookAt(camState.look);
   // shadows follow what we're looking at
   sun.target.position.copy(camState.look);
   sun.position.copy(camState.look).addScaledVector(sunDir, 25);
-  const ext = G.state === 'title' || G.state === 'menu' || G.state === 'done' || G.state === 'topped' ? 8 : 5.5;
+  const ext = G.state === 'climb' || G.state === 'paused' || G.state === 'preview' ? 5.5 : 9;
   if (SC.right !== ext) {
     SC.left = -ext; SC.right = ext; SC.top = ext; SC.bottom = -ext;
     SC.updateProjectionMatrix();
@@ -580,6 +617,7 @@ function updateCamera(dt) {
 const clock = new THREE.Timer();
 let frameAvg = 16, frames = 0, prAdjustT = 0, firstFrame = true;
 const tieIn = new THREE.Vector3();
+const wanted = new Map();
 
 function frame() {
   requestAnimationFrame(frame);
@@ -591,10 +629,10 @@ function frame() {
 
   if (running && C) {
     if (G.state === 'climb') G.timer += dt;
-    if (G.state === 'preview') { G.previewT += dt; if (G.previewT > 4.6) startClimb(); }
+    if (G.state === 'preview') { G.previewT += dt; if (G.previewT > 5.6) startClimb(); }
     if (G.state === 'topped' || G.state === 'done') {
       G.doneT += dt;
-      if (G.state === 'topped' && G.doneT > 2.4) { G.state = 'done'; ui.hud(false); ui.showDone(G.result); }
+      if (G.state === 'topped' && G.doneT > 3.2) { G.state = 'done'; ui.hud(false); ui.showDone(G.result); }
     }
     C.update(dt);
     G.model.update(C.pose, dt);
@@ -609,17 +647,17 @@ function frame() {
   audio.update(dt);
   updateCamera(dt);
 
-  // hints and selection rings
-  rings.begin();
+  // reach hints and selection, as hairline rings that fade
+  wanted.clear();
   if (C && G.state === 'climb') {
     if (store.data.hints) {
       const R = C.reachStep(isMobile ? 2.5 : 4, G.selected);
-      if (R && !C.isBusy()) for (const [id] of R.map) rings.add(G.data.holds[id], { opacity: G.selected ? 0.75 : 0.5 });
+      if (R && !C.isBusy()) for (const [id] of R.map) wanted.set(id, { opacity: G.selected ? 0.5 : 0.3 });
     }
-    if (G.selected && C.assign[G.selected] != null) rings.add(G.data.holds[C.assign[G.selected]], { color: '#d6a43e', opacity: 0.95, scale: 1.15 });
-    if (G.hover != null) rings.add(G.data.holds[G.hover], { opacity: 0.95, scale: 1.05 });
+    if (G.hover != null) wanted.set(G.hover, { opacity: 0.75, scale: 1.04 });
+    if (G.selected && C.assign[G.selected] != null) wanted.set(C.assign[G.selected], { color: '#d9b25c', opacity: 0.9, scale: 1.12 });
   }
-  rings.end();
+  if (G.data) rings.update(G.data.holds, wanted, dt);
 
   // HUD
   if (C && (G.state === 'climb' || G.state === 'preview' || G.state === 'topped' || G.state === 'paused')) {
@@ -636,7 +674,7 @@ function frame() {
     if (C.grip > 0.8) G.lowWarned = false;
   }
 
-  renderer.render(scene, camera);
+  pipeline.render();
   if (firstFrame) { firstFrame = false; ui.loaded(); }
 
   // adaptive resolution
@@ -645,7 +683,10 @@ function frame() {
   prAdjustT += rawDt;
   if (prAdjustT > 2.5 && frames > 90) {
     prAdjustT = 0;
-    if (frameAvg > 26 && pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight, false); }
+    if (frameAvg > 26 && !params.get('q')) {
+      if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight, false); pipeline.resize(); }
+      else if (pipeline.quality === 'high' && frameAvg > 34) pipeline.setQuality('low');
+    }
   }
 }
 
@@ -663,8 +704,9 @@ function boot() {
   }
   // camera starts somewhere sensible
   const C = G.C;
-  camState.pos.set(C.body.x + 2, 3, G.wall.z(C.body.x, 2) + baseDist() * 1.6);
-  camState.look.set(C.body.x, 2.4, 0);
+  updateCamera(0);
+  camState.pos.copy(desiredPos);
+  camState.look.copy(desiredLook);
   frame();
 }
 

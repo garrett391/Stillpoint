@@ -126,7 +126,7 @@ export function generateRoute(def, wall, avoid = []) {
       const cur = holds[assign[limb]];
       const side = limb === 'LF' ? -1 : 1;
       const px = poses[0].x;
-      const maxY = minHand - 0.45;
+      const maxY = minHand - 0.7; // a body's length of room between hands and feet
       // re-use earlier hand holds as feet when possible (hands become feet)
       const reuse = holds
         .map((h, id) => ({ h, id }))

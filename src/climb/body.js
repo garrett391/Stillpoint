@@ -32,7 +32,8 @@ export function makeDims(scale = 1) {
     hipZ: 0.23,
     shoulderZ: 0.3,
     ankleUp: 0.055 * s,
-    ankleOut: 0.15 * s,
+    ankleOut: 0.125 * s,
+    ankleTurn: 0.075 * s,
   };
 }
 
@@ -62,10 +63,11 @@ export function contactPoint(limb, hold, shared) {
   };
 }
 
-// Ankle target from a toe contact (heel sits out from the wall, a little up).
-export function ankleFromToe(dims, toe, n) {
+// Ankle target from a toe contact: the heel sits out from the wall, a little
+// up, and turned outward the way a climber stands on an inside edge.
+export function ankleFromToe(dims, toe, n, side = 0) {
   return {
-    x: toe.x + n.x * dims.ankleOut,
+    x: toe.x + n.x * dims.ankleOut + side * dims.ankleTurn,
     y: toe.y + n.y * dims.ankleOut + dims.ankleUp,
     z: toe.z + n.z * dims.ankleOut,
   };
@@ -74,9 +76,12 @@ export function ankleFromToe(dims, toe, n) {
 // contacts: [{ limb, p:{x,y,z} }] where p is the grip point (hands) or ankle
 // target (feet). Returns pose + feasibility.
 export function solvePose(dims, wall, contacts, init, opts = {}) {
-  const G = 1.0, KH = 500, kArm = 0.8, kLeg = 3.0, kTh = 0.5, kX = 1.6;
-  const armRest = dims.armMax * 0.93;
-  const legRest = dims.legMax * 0.78;
+  // Weight lives on the feet: legs want to be nearly straight and arms long,
+  // so the body stands up on its footholds and hangs from its hands rather
+  // than crouching between them.
+  const G = 1.0, KH = 500, kArm = 1.5, kLeg = 3.6, kTh = 0.5, kX = 1.6;
+  const armRest = dims.armMax * 0.95;
+  const legRest = dims.legMax * 0.88;
   let cxw = 0, cx = 0, hxs = 0, hys = 0, hn = 0;
   for (const k of contacts) {
     const w = isHand(k.limb) ? 0.55 : 1.0;
@@ -178,7 +183,7 @@ export function contactsFor(dims, assign, holds) {
     let shared = false;
     for (const o of LIMBS) if (o !== limb && assign[o] === hid) shared = true;
     const cp = contactPoint(limb, hold, shared);
-    out.push({ limb, hold: hid, p: isHand(limb) ? cp : ankleFromToe(dims, cp, hold.n), toe: cp });
+    out.push({ limb, hold: hid, p: isHand(limb) ? cp : ankleFromToe(dims, cp, hold.n, sideOf(limb)), toe: cp });
   }
   return out;
 }
@@ -232,7 +237,7 @@ export function gripRate(dims, holds, assign, pose, chalkBoost = 0, pump = 1) {
     const h = holds[assign[l]];
     const q = HOLD_EFFORT[h.type] ?? 0.6;
     const ext = pose && pose.ext && pose.ext[l] != null ? pose.ext[l] : 0.9;
-    const bend = ext < 0.82 ? 1 + (0.82 - ext) * 1.6 : 1;
+    const bend = ext < 0.7 ? 1 + (0.7 - ext) * 1.6 : 1;
     effort += q * per * bend;
   }
   effort *= 1 - 0.3 * chalkBoost;

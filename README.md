@@ -2,7 +2,7 @@
 
 A quiet climbing game about presence. Tap a hold, feel the weight settle, solve the route one hold at a time.
 
-Built with three.js. Everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the holds, the chalk, the room tone and the music. There are no image or audio files to load, so the whole game is under 1 MB.
+Built with three.js. Everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the holds, the chalk, the room tone and the music. There are no image or audio files to load, so the whole game is one small script.
 
 ## Put it on GitHub Pages
 
@@ -22,7 +22,7 @@ On iPhone, **Share → Add to Home Screen** runs it full screen.
 - **Choose the limb yourself:** tap one of your hands or feet first (or the little figure, bottom left), then tap a hold. Keys: `Q` and `E` for hands, `A` and `D` for feet.
 - **Grip** is the ring around the figure. Big holds and good footing let it recover. Small holds, bent arms and dangling feet drain it.
 - **Chalk** (button bottom right, or `Space`) gives you back some grip. It takes a hand off the wall for a moment, so do it from a good hold.
-- If your grip runs out, the rope catches you and you go back a couple of moves.
+- If your grip runs out, the rope catches you and you go back a couple of moves. Nothing is counted against you.
 - **Finish** by matching both hands on the taped top hold. Tapping the top hold when one hand is already on it matches.
 - **Drag** to look around. **Pinch** or **scroll** to zoom. `Esc` pauses and `R` restarts.
 
@@ -46,6 +46,7 @@ Every route is generated at build time by walking a virtual climber up the wall.
 
 - `?route=2-1` jumps straight into a route. Add `&skip=1` to skip the route preview.
 - `?look=b` picks the second climber.
+- `?q=low` turns off ambient occlusion and soft-shadow extras for slow devices; `?q=high` forces them on. Phones default to low, and the game steps down on its own if frames get slow.
 
 ## Changing things
 
@@ -57,6 +58,7 @@ npm run build      # bundles src/ into game.js
 npm run watch      # rebuilds on save (with a sourcemap)
 npm run serve      # serves the folder at http://localhost:8080
 npm run routes     # regenerates and validates the routes after editing routes-def.js
+npm run preview    # bundles the character turnaround (open tools/preview/turnaround.html, ?look=a..d, ?pose=climb)
 ```
 
 Commit the rebuilt `game.js` along with your changes. GitHub Pages serves it directly.
@@ -69,6 +71,8 @@ src/climb/controller.js  limb motion, chalk, slips, reach hints
 src/climb/generate.js  build-time route generator and validator
 src/climb/routes-def.js  route names, grades, colours, difficulty
 src/climb/walls.js     gym and crag wall surfaces
+src/render/pipeline.js   frame pipeline: ambient occlusion, tone mapping, light captured from the scene
+src/render/textures.js   generated surfaces: wood, concrete, grit, weave
 src/render/            climber, holds, gym, crag, chalk and rope
 src/audio/audio.js     synthesised sound and music
 src/ui/ui.js           HUD and menus

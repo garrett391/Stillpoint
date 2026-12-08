@@ -2,7 +2,7 @@
 // morning haze. Everything is generated; nothing is loaded.
 import * as THREE from 'three';
 import { makeNoise2D, fbm, mulberry32, clamp } from '../core/util.js';
-import { canvasTexture } from './geom.js';
+import { canvasTexture, gritNormal } from './textures.js';
 
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -13,15 +13,23 @@ export function buildCrag(wall) {
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, ...o });
   const c = new THREE.Color();
   const cols = {
-    gray: new THREE.Color('#a39e95'), warm: new THREE.Color('#b1a593'), cool: new THREE.Color('#8f8c87'),
+    gray: new THREE.Color('#b3ada3'), warm: new THREE.Color('#c2b5a1'), cool: new THREE.Color('#9d9a95'),
     streak: new THREE.Color('#77736d'), lichen: new THREE.Color('#8f977a'), olive: new THREE.Color('#7c8462'),
     light: new THREE.Color('#bdb7ab'),
   };
 
   // ------------------------------------------------ the climbing face
+  // Broad tone comes from vertex colour; joints, water streaks, mineral
+  // speckle and a little lichen are baked once into a single large map.
+  const tone = (x, y, out) => {
+    const n1 = fbm(nA, x / 3.5, y / 3.5, 3) * 0.5 + 0.5;
+    out.copy(cols.gray).lerp(cols.warm, smoothstep(0.42, 0.75, n1)).lerp(cols.cool, smoothstep(0.5, 0.2, n1) * 0.6);
+    return out;
+  };
+  const rockGrit = gritNormal(4, 2.2);
+  const M = wall.mesh;
   {
-    const M = wall.mesh;
-    const nx = 210, ny = 124;
+    const nx = 300, ny = 168;
     const g = new THREE.PlaneGeometry(M.x1 - M.x0, M.y1 - M.y0, nx, ny);
     g.translate((M.x0 + M.x1) / 2, (M.y0 + M.y1) / 2, 0);
     const p = g.attributes.position;
@@ -30,75 +38,66 @@ export function buildCrag(wall) {
       const x = p.getX(i), y = p.getY(i);
       const z = wall.z(x, y);
       p.setZ(i, z);
-      const n1 = fbm(nA, x / 3.5, y / 3.5, 3) * 0.5 + 0.5;
-      c.copy(cols.gray).lerp(cols.warm, smoothstep(0.45, 0.75, n1)).lerp(cols.cool, smoothstep(0.5, 0.2, n1) * 0.7);
-      const streak = smoothstep(0.35, 0.75, nB(x * 2.2, y * 0.18) * 0.5 + 0.5) * smoothstep(13, 6, y);
-      c.lerp(cols.streak, streak * 0.45);
-      const lich = smoothstep(0.62, 0.8, nC(x / 1.2, y / 1.2) * 0.5 + 0.5);
-      c.lerp(nC(x * 3, y * 3) > 0 ? cols.lichen : cols.olive, lich * 0.55);
-      // recesses darker, edges lighter
-      const zs = (wall.z(x + 0.35, y) + wall.z(x - 0.35, y) + wall.z(x, y + 0.35) + wall.z(x, y - 0.35)) / 4;
-      const cav = clamp((z - zs) * 6, -1, 1);
-      c.multiplyScalar(1 + cav * 0.12);
-      if (cav > 0.3) c.lerp(cols.light, (cav - 0.3) * 0.3);
+      tone(x, y, c);
+      // hollows a touch darker, proud rock a touch lighter
+      const zs = (wall.z(x + 0.4, y) + wall.z(x - 0.4, y) + wall.z(x, y + 0.4) + wall.z(x, y - 0.4)) / 4;
+      const cav = clamp((z - zs) * 7, -1, 1);
+      c.multiplyScalar(1 + cav * 0.1);
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
-    const grain = canvasTexture(256, 256, (ctx, w, h) => {
-      const rnd = mulberry32(8);
-      ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 14000; i++) {
-        const v = rnd() < 0.5 ? 40 + rnd() * 50 : 170 + rnd() * 80;
-        ctx.fillStyle = `rgba(${v},${v},${v},${0.25 + rnd() * 0.5})`;
-        const r = 0.6 + rnd() * 1.8;
-        ctx.beginPath(); ctx.arc(rnd() * w, rnd() * h, r, 0, Math.PI * 2); ctx.fill();
-      }
-    }, { repeat: true, srgb: false });
-    grain.channel = 1;
-    // large, non-repeating detail: cracks, fractures, lichen specks, quartz
     const W = 2048, H = 1152;
     const detail = canvasTexture(W, H, (ctx) => {
+      const img = ctx.createImageData(W, H);
       const rnd = mulberry32(17);
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
-      const pxm = W / (M.x1 - M.x0);
-      const crack = (x0, y0, len, dir, wob, width) => {
-        let x = x0, y = y0;
-        const pts = [[x, y]];
-        for (let i = 0; i < len; i++) {
-          x += Math.sin(dir) * 6 + (rnd() - 0.5) * wob;
-          y += Math.cos(dir) * 6 + (rnd() - 0.5) * wob * 0.4;
-          dir += (rnd() - 0.5) * 0.25;
-          pts.push([x, y]);
+      const sx = (M.x1 - M.x0) / W, sy = (M.y1 - M.y0) / H;
+      for (let py = 0; py < H; py++) {
+        const y = M.y1 - (py + 0.5) * sy;
+        for (let px = 0; px < W; px++) {
+          const x = M.x0 + (px + 0.5) * sx;
+          let v = 1, warm = 0, green = 0;
+          // joints: a dark hairline with a paler weathered margin
+          const e = wall.joint(x, y);
+          v *= 0.7 + 0.3 * smoothstep(0.0, 0.3, e);
+          v *= 1 + 0.05 * smoothstep(0.5, 1, e) * (1 - smoothstep(1, 1.0001, e));
+          // water streaks run down from joints and the top
+          const st = smoothstep(0.3, 0.8, nB(x * 1.9, y * 0.14) * 0.5 + 0.5) * smoothstep(14, 5, y);
+          v *= 1 - 0.16 * st;
+          // slow mottling, then crystal speckle
+          v *= 1 + 0.05 * nC(x / 0.6, y / 0.6);
+          const sp = rnd();
+          if (sp < 0.05) v *= 0.8; else if (sp > 0.94) v *= 1.1;
+          warm = 0.04 * (nA(x / 1.3, y / 1.3) * 0.5 + 0.5);
+          green = smoothstep(0.66, 0.85, nC(x / 1.7 + 4, y / 1.7) * 0.5 + 0.5) * 0.07 * (rnd() < 0.6 ? 1 : 0.3);
+          const k = (py * W + px) * 4;
+          img.data[k] = 255 * clamp(v * (1 + warm) * (1 - green * 0.35), 0, 1);
+          img.data[k + 1] = 255 * clamp(v * (1 - green * 0.1), 0, 1);
+          img.data[k + 2] = 255 * clamp(v * (1 - warm) * (1 - green * 0.6), 0, 1);
+          img.data[k + 3] = 255;
         }
-        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = width + 1.0;
-        ctx.beginPath(); pts.forEach(([a, b], i) => (i ? ctx.lineTo(a + 1.2, b + 1) : ctx.moveTo(a + 1.2, b + 1))); ctx.stroke();
-        ctx.strokeStyle = 'rgba(70,64,58,0.36)'; ctx.lineWidth = width;
-        ctx.beginPath(); pts.forEach(([a, b], i) => (i ? ctx.lineTo(a, b) : ctx.moveTo(a, b))); ctx.stroke();
-      };
-      for (let i = 0; i < 12; i++) crack(rnd() * W, rnd() * H * 0.3, 40 + rnd() * 120, (rnd() - 0.5) * 0.5, 5, 0.9 + rnd() * 1.1);
-      for (let i = 0; i < 22; i++) crack(rnd() * W, rnd() * H, 6 + rnd() * 22, Math.PI / 2 + (rnd() - 0.5) * 0.8, 3, 0.6 + rnd() * 0.7);
-      for (let i = 0; i < 5200; i++) {
-        const x = rnd() * W, y = rnd() * H, r = 0.5 + rnd() * 1.3;
-        const k = rnd();
-        ctx.fillStyle = k < 0.4 ? `rgba(120,130,95,${0.12 + rnd() * 0.2})` : k < 0.75 ? `rgba(255,255,250,${0.2 + rnd() * 0.25})` : `rgba(70,66,60,${0.1 + rnd() * 0.15})`;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
       }
-      void pxm;
+      ctx.putImageData(img, 0, 0);
     });
     const uv = g.attributes.uv;
     const uv1 = new Float32Array(uv.count * 2);
     for (let i = 0; i < uv.count; i++) {
       uv.setXY(i, (p.getX(i) - M.x0) / (M.x1 - M.x0), (p.getY(i) - M.y0) / (M.y1 - M.y0));
-      uv1[i * 2] = p.getX(i) / 0.9; uv1[i * 2 + 1] = p.getY(i) / 0.9;
+      uv1[i * 2] = p.getX(i) / 0.7; uv1[i * 2 + 1] = p.getY(i) / 0.7;
     }
     g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
-    const face = new THREE.Mesh(g, std({ vertexColors: true, map: detail, bumpMap: grain, bumpScale: 1.6, side: THREE.DoubleSide }));
+    rockGrit.channel = 1;
+    const face = new THREE.Mesh(g, std({ vertexColors: true, map: detail, normalMap: rockGrit, normalScale: new THREE.Vector2(0.55, 0.55), side: THREE.DoubleSide, roughness: 0.93 }));
     face.receiveShadow = true;
     face.castShadow = true;
     group.add(face);
   }
+  // features on the face (knobs, edges, pockets) share the rock's tone
+  const holdGrit = gritNormal(4, 2.2).clone();
+  holdGrit.channel = 0; holdGrit.repeat.set(3, 3); holdGrit.needsUpdate = true;
+  const rockMaterial = std({ vertexColors: true, normalMap: holdGrit, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.93 });
+  const _rc = new THREE.Color();
+  const rockColor = (h, pos) => tone(pos.x, pos.y, _rc).multiplyScalar(1.03);
 
   // rock mass behind the face (the tower the face belongs to)
   const rockMat = std({ vertexColors: true, flatShading: true });
@@ -147,7 +146,7 @@ export function buildCrag(wall) {
     g.translate(5, 0, 9.5);
     const p = g.attributes.position;
     const col = new Float32Array(p.count * 3);
-    const grass = new THREE.Color('#7f8458'), dry = new THREE.Color('#a29773'), dirt = new THREE.Color('#8c7c63'), moss = new THREE.Color('#6a7449');
+    const grass = new THREE.Color('#858a63'), dry = new THREE.Color('#a79d7e'), dirt = new THREE.Color('#93846c'), moss = new THREE.Color('#6f7850');
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);
       const y = groundH(x, z);
@@ -377,12 +376,15 @@ export function buildCrag(wall) {
     group,
     update,
     groundH,
+    rockColor,
+    rockMaterial,
+    probe: new THREE.Vector3(4, 5, 7),
     env: {
       background: '#dfe2df',
-      fogExp: { color: '#dde0dc', density: 0.00068 },
-      hemi: { sky: '#d5dde2', ground: '#8e8b6f', intensity: 1.0 },
-      sun: { color: '#fff0d8', intensity: 2.6, dir: new THREE.Vector3(-0.5, 0.72, 0.48).normalize() },
-      envIntensity: 0.28,
+      fogExp: { color: '#dfe1dc', density: 0.00062 },
+      hemi: { sky: '#d5dde2', ground: '#8e8b6f', intensity: 0.25 },
+      sun: { color: '#fff1dc', intensity: 2.7, dir: new THREE.Vector3(-0.52, 0.7, 0.5).normalize(), radius: 4 },
+      envIntensity: 0.85,
       exposure: 1.0,
     },
   };
