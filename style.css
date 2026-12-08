@@ -55,6 +55,10 @@ svg { display: block; }
   position: absolute; top: calc(14px + var(--safe-t)); left: calc(14px + var(--safe-l));
   display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 12px; border-radius: 14px;
 }
+.hud-tl { text-align: left; transition: background-color 0.2s; }
+.hud-tl:active { background-color: rgba(232, 226, 217, 0.9); }
+.hud-tl .back { width: 10px; height: 24px; margin-right: -4px; }
+.hud-tl .back path { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .hud-tl .mark { width: 34px; height: 24px; }
 .hud-route { font-size: 14px; font-weight: 400; letter-spacing: 0.02em; }
 .bar { margin-top: 6px; width: 120px; height: 2px; background: rgba(58, 55, 51, 0.14); border-radius: 2px; overflow: hidden; }

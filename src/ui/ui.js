@@ -26,6 +26,7 @@ export class UI {
     $('pauseBtn').addEventListener('click', () => handlers.pause());
     $('resumeBtn').addEventListener('click', () => handlers.resume());
     $('restartBtn').addEventListener('click', () => handlers.restart());
+    $('backBtn').addEventListener('click', () => handlers.routes());
     $('routesBtn').addEventListener('click', () => handlers.routes());
     $('nextBtn').addEventListener('click', () => handlers.next());
     $('againBtn').addEventListener('click', () => handlers.restart());

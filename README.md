@@ -25,6 +25,7 @@ On iPhone, **Share → Add to Home Screen** runs it full screen.
 - If your grip runs out, the rope catches you and you go back a couple of moves. Nothing is counted against you.
 - **Finish** by matching both hands on the taped top hold. Tapping the top hold when one hand is already on it matches.
 - **Drag** to look around. **Pinch** or **scroll** to zoom. `Esc` pauses and `R` restarts.
+- Tap the route name (top left), or use your phone's back gesture, to return to the routes.
 
 Reach hints (thin rings around the holds you can reach) can be turned off in the menu.
 

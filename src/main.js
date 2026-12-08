@@ -288,6 +288,7 @@ function loadRoute(id, { preview = true, keepState = false } = {}) {
   store.data.last = def.id;
   store.save();
   if (keepState && (G.state === 'menu' || G.state === 'title')) return;
+  climbHistory();
   ui.show(null);
   ui.hud(true);
   if (preview) { G.state = 'preview'; G.previewT = 0; ui.toast(`${def.name} · ${def.grade}`, 3200); }
@@ -305,7 +306,21 @@ function toMenu() {
   ui.buildRouteList(store.data.best);
   ui.hud(false);
   ui.show('menu');
+  // leaving by a button: drop the climb's history entry too, so a later
+  // back gesture doesn't land on it
+  try { if (history.state?.climb) history.back(); } catch (e) { /* no history */ }
 }
+
+// A climb is one entry in the browser's history, so the phone's back button
+// or an edge swipe returns to the routes instead of leaving the game.
+function climbHistory() {
+  try { if (!history.state?.climb) history.pushState({ climb: true }, ''); } catch (e) { /* no history */ }
+}
+window.addEventListener('popstate', () => {
+  if (G.state === 'menu' || G.state === 'title' || G.state === 'boot') return;
+  audio.ui();
+  toMenu();
+});
 
 function pause() {
   if (G.state !== 'climb' && G.state !== 'preview') return;
@@ -692,6 +707,8 @@ function frame() {
 
 // ------------------------------------------------------------------ boot
 function boot() {
+  // a reload mid-climb starts again from the title: forget that climb's entry
+  try { if (history.state?.climb) history.replaceState(null, ''); } catch (e) { /* no history */ }
   const startId = params.get('route');
   if (startId && routeById(startId)) {
     G.state = 'boot';
