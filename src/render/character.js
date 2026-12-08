@@ -457,21 +457,28 @@ export class ClimberModel {
     this.ankles = [new THREE.Vector3(), new THREE.Vector3()];
     this.curl = [0.3, 0.3];
     this._headM = new THREE.Matrix4();
-    this._kneePoles = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    this._kneePoles = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     this._kneeBlend = new THREE.Vector3();
   }
 
   // Knees bend forward, toward the wall (-Z is the front of the body), and open
   // a little outward. When a high foot would push the knee into the wall, the
-  // knee turns out to the side instead, the way a climber frogs a high step.
-  // Each fallback pole is blended in only as far as it takes to clear the wall,
-  // so the knee moves smoothly and never flips. `wallZ(x, y)` is the wall
-  // surface depth; without it there is nothing to clear.
+  // knee rises over the foot, then opens out to the side, the way a climber
+  // steps high or frogs. Each fallback pole is blended in only as far as it
+  // takes to clear the wall, so the knee moves smoothly and never flips.
+  // `wallZ(x, y)` is the wall surface depth; without it there is nothing to
+  // clear.
+  //
+  // A pole only counts across the leg: whatever part of it runs along the hip
+  // to ankle line drops out. So the rising pole is mostly up, not out: for a
+  // foot high and wide, "out" lies along the leg, and what remained of it used
+  // to tip the knee under the foot, with the shin pointing up to the hold.
   placeKnee(hip, ankle, side, X, Y, Z, wallZ, knee, end) {
     const poles = this._kneePoles;
     poles[0].copy(X).multiplyScalar(side * 0.55).addScaledVector(Z, -1).addScaledVector(Y, 0.2);
-    poles[1].copy(X).multiplyScalar(side).addScaledVector(Y, 0.3).addScaledVector(Z, -0.1);
-    poles[2].copy(X).multiplyScalar(side).addScaledVector(Y, 0.2).addScaledVector(Z, 0.4);
+    poles[1].copy(X).multiplyScalar(side * 0.35).addScaledVector(Y, 1).addScaledVector(Z, -0.25);
+    poles[2].copy(X).multiplyScalar(side).addScaledVector(Y, 0.5).addScaledVector(Z, 0.1);
+    poles[3].copy(X).multiplyScalar(side * 0.5).addScaledVector(Y, 0.4).addScaledVector(Z, 0.6);
     const solve = (pole) => twoBone(hip, ankle, this.thigh, this.shin, pole, knee, end);
     solve(poles[0]);
     if (!wallZ) return;
@@ -668,6 +675,8 @@ function shadeHex(hex, k) {
 
 // Hair as a shell over the skull, from the crown down to a hairline that
 // varies around the head. `tousle` roughens short hair into soft clumps.
+// The shell is closed over the crown by a shallow dome: left open, the top
+// ring showed the scalp through it as a bald spot.
 function hairCap(headSt, S, o, hex) {
   const prof = (y) => {
     let k = 0;
@@ -677,11 +686,17 @@ function hairCap(headSt, S, o, hex) {
     return { rx: a.rx + (b.rx - a.rx) * f, rz: a.rz + (b.rz - a.rz) * f, cz: a.cz + (b.cz - a.cz) * f };
   };
   const crown = headSt[headSt.length - 1].y;
-  const rows = 26, segs = 56, ring = segs + 1;
+  const rows = 30, segs = 56, ring = segs + 1;
   const pos = [], col = [], idx = [];
   const c = new THREE.Color(hex);
+  // hair over the top of the skull, as thick as the volume at the first row
+  const crownVol = o.thick * S * 0.45;
   for (let i = 0; i < rows; i++) {
-    const t = i / (rows - 1);
+    // rows close together near the crown, where the skull curves fastest, so
+    // the flat facets between them never cut under the scalp. `t` is how far
+    // down toward the hairline a row sits, which shapes volume and clumps.
+    const down = Math.pow(i / (rows - 1), 1.35);
+    const t = Math.pow(down, 1 / 0.85);
     for (let j = 0; j < ring; j++) {
       const phi = (j / segs) * Math.PI * 2;
       const fr = -Math.sin(phi); // 1 at the face, -1 at the nape
@@ -690,16 +705,18 @@ function hairCap(headSt, S, o, hex) {
       let hl = fr > 0 ? o.side + (o.front - o.side) * Math.pow(fr, 1.5) : o.side + (o.back - o.side) * Math.pow(-fr, 1.1);
       if (fr > 0) hl -= 0.012 * Math.exp(-(((side - 0.72) / 0.16) ** 2));
       hl *= S;
-      const top = crown + o.thick * S * 0.5;
-      const y = top - (top - hl) * Math.pow(t, 0.85);
-      const p = prof(Math.min(y, crown));
-      const clump = o.tousle ? o.tousle * S * (0.5 + 0.5 * Math.sin(phi * 11 + t * 6) * Math.cos(phi * 5 - t * 9)) * (1 - t * 0.5) : 0;
+      const y = crown - (crown - hl) * down;
+      const p = prof(y);
+      // clumps settle into a smooth whorl at the crown instead of a frill
+      const ct = clamp(t / 0.22, 0, 1);
+      const settle = 0.2 + 0.8 * ct * ct * (3 - 2 * ct);
+      const clump = o.tousle ? o.tousle * S * (0.5 + 0.5 * Math.sin(phi * 11 + t * 6) * Math.cos(phi * 5 - t * 9)) * (1 - t * 0.5) * settle : 0;
       // volume: fullest on top, tapering to nothing at the hairline
       const vol = o.thick * S * (0.45 + 0.55 * Math.sin(Math.min(1, t * 1.3) * Math.PI * 0.5)) * (1 - Math.pow(t, 6) * 0.93);
       const k = 1.012;
       const x = Math.cos(phi) * (p.rx * k + vol + clump);
       const z = p.cz + Math.sin(phi) * (p.rz * k + vol + clump);
-      pos.push(x, y + (i === 0 ? 0.002 * S : 0), z);
+      pos.push(x, y, z);
       // strands: streaks that run from the crown, swept back for tied hair
       const streak = Math.sin(phi * 17 + t * (o.sweep ? 1.5 : 5)) * 0.5 + Math.sin(phi * 41 + t * 3) * 0.3;
       const shade = 0.93 + 0.07 * streak;
@@ -712,6 +729,11 @@ function hairCap(headSt, S, o, hex) {
       idx.push(a, b, d, b, e, d);
     }
   }
+  // the crown: one point above the top of the skull, fanned to the first row
+  const apex = pos.length / 3;
+  pos.push(0, crown + crownVol + 0.002 * S, prof(crown).cz);
+  col.push(c.r * 0.93, c.g * 0.93, c.b * 0.93);
+  for (let j = 0; j < segs; j++) idx.push(j, apex, j + 1);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
