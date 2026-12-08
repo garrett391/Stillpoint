@@ -55,10 +55,6 @@ svg { display: block; }
   position: absolute; top: calc(14px + var(--safe-t)); left: calc(14px + var(--safe-l));
   display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 12px; border-radius: 14px;
 }
-.hud-tl { text-align: left; transition: background-color 0.2s; }
-.hud-tl:active { background-color: rgba(232, 226, 217, 0.9); }
-.hud-tl .back { width: 10px; height: 24px; margin-right: -4px; }
-.hud-tl .back path { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .hud-tl .mark { width: 34px; height: 24px; }
 .hud-route { font-size: 14px; font-weight: 400; letter-spacing: 0.02em; }
 .bar { margin-top: 6px; width: 120px; height: 2px; background: rgba(58, 55, 51, 0.14); border-radius: 2px; overflow: hidden; }
@@ -151,7 +147,12 @@ h1 { font-weight: 300; font-size: clamp(34px, 7vw, 64px); letter-spacing: 0.32em
 .panel { width: min(100%, 460px); max-height: 100%; overflow: auto; border-radius: 22px; padding: 26px 24px 18px; -webkit-overflow-scrolling: touch; }
 .panel.small { width: min(100%, 380px); text-align: center; }
 .panel h2 { margin: 0; font-weight: 300; font-size: 22px; letter-spacing: 0.04em; }
-.panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.panel-head { display: flex; align-items: center; gap: 6px; margin-bottom: 18px; }
+.panel-head h2 { flex: 1; }
+.back-btn { width: 36px; height: 42px; margin-left: -10px; border-radius: 12px; display: grid; place-items: center; transition: background 0.3s; }
+.back-btn:hover, .back-btn:active { background: rgba(255, 255, 255, 0.4); }
+.back-btn svg { width: 22px; height: 22px; }
+.back-btn path { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .seg { display: flex; gap: 6px; }
 .seg button { width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line); display: grid; place-items: center; }
 .seg button svg { width: 22px; height: 22px; }

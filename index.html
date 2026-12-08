@@ -11,7 +11,7 @@
   <title>Stillpoint</title>
   <meta name="claude:search" content="Stillpoint is a calm 3D rock climbing game for phone and desktop. You tap holds to move one hand or foot at a time up routes in a sunlit indoor climbing gym and on a granite slab above a lake. Soft architectural lighting, muted earth tones and colourful holds, with a quiet synthesised soundscape." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8e3db'/%3E%3Cpath d='M6 23 L13 13 L16.5 17.5 L19.5 14 L26 23' fill='none' stroke='%233b3834' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=3fb90cf4" />
+  <link rel="stylesheet" href="style.css?v=42df79f2" />
 </head>
 <body>
   <div id="app">
@@ -20,14 +20,13 @@
 
     <!-- In-game HUD -->
     <div id="hud" class="hidden" aria-hidden="true">
-      <button id="backBtn" class="hud-tl glass" aria-label="Back to the routes">
-        <svg class="back" viewBox="0 0 10 24" aria-hidden="true"><path d="M8 5 L2.5 12 L8 19" /></svg>
+      <div class="hud-tl glass">
         <svg class="mark" viewBox="0 0 40 28" aria-hidden="true"><path d="M3 24 L15 8 L21 15.5 L25.5 10.5 L37 24" /></svg>
         <div class="hud-route">
           <div id="hudRoute">Route 1-1</div>
           <div class="bar"><i id="hudProg"></i></div>
         </div>
-      </button>
+      </div>
       <div class="hud-tr">
         <div id="hudTimer" class="glass timer">00:00</div>
         <button id="pauseBtn" class="glass icon-btn" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></svg></button>
@@ -62,6 +61,7 @@
     <section id="menu" class="screen hidden">
       <div class="panel glass">
         <header class="panel-head">
+          <button id="homeBtn" class="back-btn" aria-label="Back to the start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 L8 12 L14.5 18.5" /></svg></button>
           <h2>Choose a route</h2>
           <div class="seg" id="lookSeg" role="radiogroup" aria-label="Climber">
             <button data-look="a" role="radio"><svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="5" /><path d="M16.5 8.5c2 1 2.5 3.5 1.5 6" /><path d="M5 22c1-4 4-6 7-6s6 2 7 6" /></svg></button>
@@ -90,6 +90,7 @@
     <!-- Pause -->
     <section id="pause" class="screen hidden">
       <div class="panel glass small">
+        <p class="kicker" id="pauseRoute">Route 1-1 · First Light</p>
         <h2>Paused</h2>
         <div class="stack">
           <button class="pill" id="resumeBtn">Resume</button>
@@ -125,6 +126,6 @@
     <div id="loading"><span>STILLPOINT</span></div>
     <noscript>Stillpoint needs JavaScript and WebGL.</noscript>
   </div>
-  <script src="game.js?v=53ec494f"></script>
+  <script src="game.js?v=9b25b95a"></script>
 </body>
 </html>

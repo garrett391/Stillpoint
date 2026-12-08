@@ -36,7 +36,8 @@ const ui = new UI({
   resume: () => resume(),
   restart: () => { audio.ui(); loadRoute(G.def.id); },
   routes: () => { audio.ui(); toMenu(); },
-  next: () => { audio.ui(); loadRoute(nextRoute(G.def.id).id); },
+  home: () => { audio.ui(); toTitle(); },
+  next: () => { const n = nextRoute(G.def.id); audio.ui(); if (n) loadRoute(n.id); else toMenu(); },
   chalk: () => doChalk(),
   look: (l) => { store.data.look = l; store.save(); ui.setSettings(store.data); audio.ui(); if (G.def) loadRoute(G.def.id, { preview: false, keepState: true }); },
   setting: (k, v) => { store.data[k] = v; store.save(); applyAudioSettings(); },
@@ -288,7 +289,7 @@ function loadRoute(id, { preview = true, keepState = false } = {}) {
   store.data.last = def.id;
   store.save();
   if (keepState && (G.state === 'menu' || G.state === 'title')) return;
-  climbHistory();
+  mark('climb');
   ui.show(null);
   ui.hud(true);
   if (preview) { G.state = 'preview'; G.previewT = 0; ui.toast(`${def.name} · ${def.grade}`, 3200); }
@@ -306,24 +307,45 @@ function toMenu() {
   ui.buildRouteList(store.data.best);
   ui.hud(false);
   ui.show('menu');
-  // leaving by a button: drop the climb's history entry too, so a later
-  // back gesture doesn't land on it
-  try { if (history.state?.climb) history.back(); } catch (e) { /* no history */ }
+  mark('routes');
 }
 
-// A climb is one entry in the browser's history, so the phone's back button
-// or an edge swipe returns to the routes instead of leaving the game.
-function climbHistory() {
-  try { if (!history.state?.climb) history.pushState({ climb: true }, ''); } catch (e) { /* no history */ }
+function toTitle() {
+  G.state = 'title';
+  ui.hud(false);
+  ui.show('title');
+  mark('title');
+}
+
+// ------------------------------------------------------------------ places
+// Three places, one inside the next: the start page, the routes, and a climb
+// (its pause and finish panels included). Each is a step in the browser's
+// history, so the phone's back button or an edge swipe walks back out
+// (climb, routes, start, then away), and a reload stays where you were.
+// The buttons move through the same history, so the two never disagree.
+const DEPTH = { title: 0, routes: 1, climb: 2 };
+const placeOf = (state) => (state === 'menu' ? 'routes' : state === 'title' || state === 'boot' ? 'title' : 'climb');
+const histAt = () => history.state || { place: 'title' };
+function mark(place) {
+  try {
+    const at = histAt();
+    if (at.place === place) return;
+    if (DEPTH[place] > DEPTH[at.place]) history.pushState({ place, below: at.place }, '');
+    else if (at.below === place) history.back(); // the step below is this place: step back onto it
+    else history.replaceState(place === 'title' ? null : { place, below: 'title' }, '');
+  } catch (e) { /* no history: buttons still work */ }
 }
 window.addEventListener('popstate', () => {
-  if (G.state === 'menu' || G.state === 'title' || G.state === 'boot') return;
+  const want = histAt().place;
+  if (want === placeOf(G.state)) return; // a button already took us there
   audio.ui();
-  toMenu();
+  if (want === 'title') toTitle();
+  else if (want === 'routes') toMenu();
+  else loadRoute(store.data.last); // forward again: start that climb afresh
 });
 
 function pause() {
-  if (G.state !== 'climb' && G.state !== 'preview') return;
+  if (G.state !== 'climb' && G.state !== 'preview' && G.state !== 'topped') return;
   G.prevState = G.state;
   G.state = 'paused';
   ui.setSettings(store.data);
@@ -392,7 +414,7 @@ function finishRoute() {
   const t = G.timer;
   if (!prev || t < prev) store.data.best[G.def.id] = Math.round(t * 10) / 10;
   store.save();
-  G.result = { def: G.def, time: t, moves: G.C.moves, best: prev && prev < t ? prev : null };
+  G.result = { def: G.def, time: t, moves: G.C.moves, best: prev && prev < t ? prev : null, next: nextRoute(G.def.id) };
   selectLimb(null);
 }
 
@@ -506,7 +528,19 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   const k = e.key.toLowerCase();
-  if (G.state === 'climb') {
+  // Enter or Space on a focused button already presses it
+  const onButton = (k === 'enter' || k === ' ') && e.target.closest?.('button, summary, input');
+  if (G.state === 'title') {
+    if ((k === 'enter' || k === ' ') && !onButton) { e.preventDefault(); ui.h.begin(); }
+  } else if (G.state === 'menu') {
+    if (k === 'escape') ui.h.home();
+  } else if (G.state === 'done') {
+    if (k === 'enter' && !onButton) (G.result.next ? ui.h.next : ui.h.routes)();
+    else if (k === 'r') ui.h.restart();
+    else if (k === 'escape') ui.h.routes();
+  } else if (G.state === 'topped') {
+    if (k === 'escape' || k === 'p') pause();
+  } else if (G.state === 'climb') {
     const map = { q: 'LH', e: 'RH', a: 'LF', d: 'RF', 1: 'LH', 2: 'RH', 3: 'LF', 4: 'RF' };
     if (map[k]) { selectLimb(G.selected === map[k] ? null : map[k]); audio.ui(); }
     if (k === ' ' || k === 'c') { e.preventDefault(); doChalk(); }
@@ -707,12 +741,19 @@ function frame() {
 
 // ------------------------------------------------------------------ boot
 function boot() {
-  // a reload mid-climb starts again from the title: forget that climb's entry
-  try { if (history.state?.climb) history.replaceState(null, ''); } catch (e) { /* no history */ }
   const startId = params.get('route');
+  let at = 'title';
+  try { at = histAt().place; } catch (e) { /* no history */ }
   if (startId && routeById(startId)) {
     G.state = 'boot';
     loadRoute(startId, { preview: params.get('skip') !== '1' });
+  } else if (at === 'climb') { // reloaded mid-climb: that route again, from the ground
+    G.state = 'boot';
+    loadRoute(store.data.last || '1-1');
+  } else if (at === 'routes') {
+    G.state = 'title';
+    loadRoute(store.data.last || '1-1', { keepState: true });
+    toMenu();
   } else {
     G.state = 'title';
     loadRoute(store.data.last || '1-1', { keepState: true });

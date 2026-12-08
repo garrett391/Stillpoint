@@ -65,7 +65,8 @@ export const NPC_ROUTE = {
 };
 
 export const routeById = (id) => ROUTES.find((r) => r.id === id);
+// the route after this one, or null after the last
 export const nextRoute = (id) => {
   const i = ROUTES.findIndex((r) => r.id === id);
-  return ROUTES[(i + 1) % ROUTES.length];
+  return ROUTES[i + 1] || null;
 };

@@ -26,7 +26,7 @@ export class UI {
     $('pauseBtn').addEventListener('click', () => handlers.pause());
     $('resumeBtn').addEventListener('click', () => handlers.resume());
     $('restartBtn').addEventListener('click', () => handlers.restart());
-    $('backBtn').addEventListener('click', () => handlers.routes());
+    $('homeBtn').addEventListener('click', () => handlers.home());
     $('routesBtn').addEventListener('click', () => handlers.routes());
     $('nextBtn').addEventListener('click', () => handlers.next());
     $('againBtn').addEventListener('click', () => handlers.restart());
@@ -86,6 +86,7 @@ export class UI {
 
   setRoute(def) {
     $('hudRoute').textContent = `Route ${def.id}`;
+    $('pauseRoute').textContent = `Route ${def.id} · ${def.name}`;
     this.lastTimer = '';
   }
 
@@ -237,11 +238,14 @@ export class UI {
   }
   clearToast() { clearTimeout(this.toastTimer); $('toast').classList.remove('show'); }
 
-  showDone({ def, time, moves, best }) {
+  // next: the route after this one, or null after the last
+  showDone({ def, time, moves, best, next }) {
     $('doneRoute').textContent = `Route ${def.id} · ${def.name}`;
     $('doneTime').textContent = formatTime(time);
     $('doneMoves').textContent = moves;
     $('doneBest').textContent = best ? formatTime(best) : '—';
+    $('nextBtn').classList.toggle('hidden', !next);
+    $('againBtn').classList.toggle('ghost', !!next);
     this.show('done');
   }
 }
