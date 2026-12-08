@@ -250,6 +250,25 @@ export class ClimberController {
     return true;
   }
 
+  // A hand comes off to put the earbuds in (or take them out), the way it
+  // would to chalk up. Returns false when that can't happen now.
+  pods(prefer) {
+    if (this.isBusy() || this.mode !== 'climb') return false;
+    if (this.assign.LH == null || this.assign.RH == null) return false;
+    let hand = prefer && isHand(prefer) ? prefer : null;
+    if (!hand) {
+      const q = (l) => this.holds[this.assign[l]].type;
+      const effort = { jug: 0, top: 0, edge: 1, pinch: 1.2, sloper: 1.5, pocket: 1.5, crimp: 2, foot: 3 };
+      hand = (effort[q('LH')] ?? 1) <= (effort[q('RH')] ?? 1) ? 'RH' : 'LH';
+    }
+    const e = this.eff[hand];
+    e.attached = false;
+    e.anim = { kind: 'pods', t: 0, delay: 0.05, dur: 1.35, from: e.p.clone(), toN: e.n.clone(), hold: this.assign[hand], touched: false };
+    this.rateCache = null;
+    this.on('lift', { limb: hand });
+    return true;
+  }
+
   slip() {
     if (this.mode !== 'climb') return;
     this.mode = 'fall';
@@ -331,6 +350,22 @@ export class ClimberController {
             this.rateCache = null;
           }
           this.idleT = 0;
+        }
+      } else if (a.kind === 'pods') {
+        const ear = this.model ? this.model.earPoint(l === 'LH' ? -1 : 1, this._v) : this._v.set(B.x, B.y + 0.6, this.bodyZ(B.x, B.y) + 0.3);
+        const home = this._v2;
+        this.contactFor(l, home, null);
+        const p1 = 0.38, p2 = 0.62;
+        if (k < p1) e.p.lerpVectors(home, ear, easeInOut(k / p1));
+        else if (k < p2) {
+          e.p.copy(ear);
+          if (!a.touched) { a.touched = true; this.on('podsTouch', { limb: l }); }
+        } else e.p.lerpVectors(ear, home, easeInOut((k - p2) / (1 - p2)));
+        if (k >= 1) {
+          e.anim = null;
+          e.attached = true;
+          this.rateCache = null;
+          this.on('place', { limb: l, type: this.holds[a.hold].type, pos: e.p.clone() });
         }
       } else if (a.kind === 'chalk') {
         const bag = this.model ? this.model.bagPoint(this._v) : this._v.set(B.x, B.y, this.bodyZ(B.x, B.y) + 0.4);

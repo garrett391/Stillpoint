@@ -64,6 +64,24 @@ svg { display: block; }
 .icon-btn { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; }
 .icon-btn svg { width: 20px; height: 20px; }
 .icon-btn path { stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; fill: none; }
+/* earbuds and the now-playing pill under the top-right buttons */
+#podsBtn.on { background: rgba(255, 255, 255, 0.82); }
+#podsBtn path, #podsBtn circle { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linecap: round; }
+#podsBtn.on path, #podsBtn.on circle { stroke: var(--ink); }
+#podsBtn.on circle { fill: rgba(58, 55, 51, 0.12); }
+.np {
+  position: absolute; top: calc(66px + var(--safe-t)); right: calc(14px + var(--safe-r));
+  display: flex; align-items: center; gap: 2px; padding: 4px 12px 4px 4px; border-radius: 14px; max-width: min(62vw, 300px);
+  animation: fade 0.6s ease both;
+}
+.np button { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.np button:active { background: rgba(255, 255, 255, 0.5); }
+.np svg { width: 17px; height: 17px; }
+.np path { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#npPlay .pp-play { display: none; }
+#npPlay.paused .pp-play { display: inline; }
+#npPlay.paused .pp-pause { display: none; }
+.np-title { min-width: 0; margin-left: 6px; font-size: 13px; font-weight: 400; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-r {
   position: absolute; right: calc(22px + var(--safe-r)); top: 50%; transform: translateY(-50%);
   width: 24px; height: min(40vh, 300px); pointer-events: none !important;

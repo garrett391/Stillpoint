@@ -13,6 +13,7 @@ import { buildCrag } from './render/crag.js';
 import { buildCanyon } from './render/canyon.js';
 import { ChalkFX, Strand, Rings } from './render/fx.js';
 import { SoundScape } from './audio/audio.js';
+import { MusicPlayer } from './audio/player.js';
 import { UI } from './ui/ui.js';
 import { clamp, easeInOut } from './core/util.js';
 
@@ -43,6 +44,8 @@ const ui = new UI({
   look: (l) => { store.data.look = l; store.save(); ui.setSettings(store.data); audio.ui(); if (G.def) loadRoute(G.def.id, { preview: false, keepState: true }); },
   setting: (k, v) => { store.data[k] = v; store.save(); applyAudioSettings(); },
   selectLimb: (l) => { if (G.state === 'climb') { selectLimb(G.selected === l ? null : l); audio.ui(); } },
+  pods: () => togglePods(),
+  song: (d) => { audio.init(); audio.ui(); if (d === 0) player.toggle(); else player.step(d); },
 });
 ui.setSettings(store.data);
 
@@ -81,6 +84,45 @@ function applyAudioSettings() {
 }
 audio.sound = store.data.sound;
 audio.music = store.data.music;
+
+// The climber's own music: earbuds in, the world goes quiet and the playlist
+// plays. Only offered when there are songs in music/.
+const player = new MusicPlayer(audio, () => showPods());
+player.i = store.data.track || 0;
+player.load().then((n) => { if (player.i >= n) player.i = 0; });
+function showPods() {
+  ui.setPods({ available: player.available, on: G.pods, playing: player.playing, title: player.title });
+  if (player.available && store.data.track !== player.i) { store.data.track = player.i; store.save(); }
+}
+function togglePods() {
+  if (!player.available || G.podsPending) return;
+  audio.init();
+  applyAudioSettings();
+  G.pods = !G.pods;
+  // the song has to start inside this tap; it stays silent until the buds are in
+  if (G.pods && player.wanted) player.play({ silent: true });
+  const C = G.C;
+  if (G.state === 'climb' && C && C.pods(G.selected && isHand(G.selected) ? G.selected : null)) {
+    G.podsPending = true; // a hand goes up to the ear first
+    selectLimb(null);
+  } else podsSeated();
+  showPods();
+}
+// the moment the buds go in (or come out)
+function podsSeated() {
+  G.podsPending = false;
+  G.model?.setPods(G.pods);
+  audio.podClick(G.pods);
+  audio.setPods(G.pods);
+  if (G.pods) player.fadeIn(); else player.pause();
+  showPods();
+}
+// leaving the wall: the music waits, and the world sounds as it is
+function holdMusic() {
+  if (G.podsPending) podsSeated();
+  if (player.playing) player.pause();
+  audio.setPods(false);
+}
 
 // ------------------------------------------------------------------ world
 const walls = { gym: makeGymWall(7), crag: makeCragWall(31), canyon: makeCanyonWall(53) };
@@ -237,6 +279,7 @@ function makeGymPeople(E, wall) {
 const G = {
   state: 'boot', def: null, data: null, wall: null, E: null, C: null, model: null, modelLook: null,
   timer: 0, selected: null, hover: null, previewT: 0, doneT: 0, strand: null, strand2: null, ticks: null, tutStep: 0,
+  pods: false, podsPending: false,
 };
 const camState = {
   pos: new THREE.Vector3(0, 2.5, 9), look: new THREE.Vector3(0, 2, 0), zoom: 1,
@@ -259,7 +302,9 @@ function loadRoute(id, { preview = true, keepState = false } = {}) {
   const wall = walls[def.loc];
   G.def = def; G.data = data; G.wall = wall;
   const look = store.data.look;
+  if (G.podsPending) podsSeated();
   const model = ensureModel(look);
+  model.setPods(G.pods);
   G.C = new ClimberController({ wall, holds: data.holds, dims: makeDims(LOOKS[look].scale), model, start: data.start, topId: data.top, pump: def.pump || 1, on: onClimbEvent });
   model.update(G.C.pose, 0.016);
   // rope / strap
@@ -293,6 +338,9 @@ function loadRoute(id, { preview = true, keepState = false } = {}) {
   mark('climb');
   ui.show(null);
   ui.hud(true);
+  // back on the wall with the buds in: the music carries on
+  if (G.pods) { audio.setPods(true); if (player.wanted && !player.playing) player.play(); }
+  showPods();
   if (preview) { G.state = 'preview'; G.previewT = 0; ui.toast(`${def.name} · ${gradeLevel(def.grade)} ${def.grade}`, 3200); }
   else startClimb();
 }
@@ -304,6 +352,7 @@ function startClimb() {
 }
 
 function toMenu() {
+  holdMusic();
   G.state = 'menu';
   ui.buildRouteList(store.data.best);
   ui.hud(false);
@@ -312,6 +361,7 @@ function toMenu() {
 }
 
 function toTitle() {
+  holdMusic();
   G.state = 'title';
   ui.hud(false);
   ui.show('title');
@@ -395,7 +445,8 @@ function onClimbEvent(type, d) {
     }
     case 'chalkDip': audio.chalk(); chalkFX.emit(d.pos, 6, 0.8); break;
     case 'chalkDone': chalkFX.emit(d.pos, 3, 0.4); break;
-    case 'slip': audio.slip(LOOKS[G.modelLook]?.voice); ui.toast('The rope catches you. Breathe.', 3200); selectLimb(null); break;
+    case 'slip': audio.slip(LOOKS[G.modelLook]?.voice); ui.toast('The rope catches you. Breathe.', 3200); selectLimb(null); if (G.podsPending) podsSeated(); break;
+    case 'podsTouch': podsSeated(); break;
     case 'top': finishRoute(); break;
   }
 }
@@ -547,13 +598,22 @@ window.addEventListener('keydown', (e) => {
     if (k === ' ' || k === 'c') { e.preventDefault(); doChalk(); }
     if (k === 'escape' || k === 'p') pause();
     if (k === 'r') loadRoute(G.def.id);
+    if (k === 'm') togglePods();
   } else if (G.state === 'paused' && (k === 'escape' || k === 'p')) resume();
   else if (G.state === 'preview' && (k === ' ' || k === 'enter')) G.previewT = 99;
   else if (G.state === 'preview' && (k === 'escape' || k === 'p')) pause();
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { audio.suspend(); if (G.state === 'climb') pause(); } else audio.resume();
+  if (document.hidden) {
+    audio.suspend();
+    if (G.state === 'climb') pause();
+    G.musicHeld = player.playing;
+    if (player.playing) player.el.pause();
+  } else {
+    audio.resume();
+    if (G.musicHeld && player.playing) player.el.play().catch(() => {});
+  }
 });
 window.addEventListener('resize', onResize);
 function onResize() {
@@ -786,7 +846,7 @@ function start() {
 window.stillpoint = {
   get state() { return G.state; },
   get C() { return G.C; },
-  G, loadRoute, camera, toScreen, camState, renderer,
+  G, loadRoute, camera, toScreen, camState, renderer, player,
   snapCamera() { updateCamera(0); camState.pos.copy(desiredPos); camState.look.copy(desiredLook); },
   autoStep() {
     const C = G.C;

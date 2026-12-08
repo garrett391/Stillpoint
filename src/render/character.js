@@ -358,6 +358,25 @@ export class ClimberModel {
       ear.position.set(sx * 0.0745 * S, 0.094 * S, 0.014 * S);
       ear.rotation.y = sx * 0.25;
     }
+    // earbuds, for the climber's own music: hidden until they go in. A round
+    // bud in the ear with a short stem angled down toward the jaw.
+    this.pods = new THREE.Group();
+    this.pods.visible = false;
+    this.headG.add(this.pods);
+    const podMat = new THREE.MeshStandardMaterial({ color: '#f4f3ef', roughness: 0.28, metalness: 0 });
+    for (const sx of [-1, 1]) {
+      const g = new THREE.Group();
+      g.position.set(sx * 0.0815 * S, 0.091 * S, 0.012 * S);
+      const bud = new THREE.Mesh(new THREE.SphereGeometry(0.0105 * S, 14, 10), podMat);
+      bud.scale.set(0.75, 1, 1);
+      const stem = new THREE.Mesh(new THREE.CapsuleGeometry(0.0036 * S, 0.026 * S, 4, 8), podMat);
+      stem.position.set(sx * 0.001 * S, -0.018 * S, -0.0025 * S);
+      stem.rotation.x = 0.14;
+      g.add(bud, stem);
+      this.pods.add(g);
+    }
+    this.earLocal = [-1, 1].map((sx) => new THREE.Vector3(sx * 0.1 * S, 0.088 * S, 0.02 * S));
+    this._earM = new THREE.Matrix4();
     // hair
     const hairMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide });
     const pony = L.hairStyle === 'pony';
@@ -629,6 +648,13 @@ export class ClimberModel {
   bagPoint(out) {
     return out.copy(this.bagLocal).applyMatrix4(this.pelvisG.matrix);
   }
+  // where a hand goes to put an earbud in: just beside the ear (side -1 left, 1 right)
+  earPoint(side, out) {
+    this.headG.updateMatrix();
+    const m = this._earM.multiplyMatrices(this.chestG.matrix, this.headG.matrix);
+    return out.copy(this.earLocal[side < 0 ? 0 : 1]).applyMatrix4(m);
+  }
+  setPods(on) { this.pods.visible = on; }
   // The joints of the current pose, for the HUD's limb figure, so it holds
   // the same pose as the climber on the wall. Valid after update().
   figurePose() {

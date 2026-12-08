@@ -15,6 +15,7 @@ export class SoundScape {
     this.ctx = null;
     this.sound = true;
     this.music = true;
+    this.podsIn = false; // earbuds in: the world goes quiet and muffled, the score fades
     this.env = 'gym';
     this.nextAmb = 0;
     this.nextNote = 0;
@@ -30,12 +31,20 @@ export class SoundScape {
     this.master = ctx.createGain();
     this.master.gain.value = 0.9;
     this.master.connect(ctx.destination);
+    // everything heard from the world (body, room, reverb) passes through
+    // one filter, so earbuds can muffle it
+    this.world = ctx.createBiquadFilter();
+    this.world.type = 'lowpass';
+    this.world.frequency.value = 20000;
+    this.worldGain = ctx.createGain();
+    this.world.connect(this.worldGain);
+    this.worldGain.connect(this.master);
     this.sfx = ctx.createGain();
-    this.sfx.connect(this.master);
+    this.sfx.connect(this.world);
     this.amb = ctx.createGain();
-    this.amb.connect(this.master);
+    this.amb.connect(this.world);
     this.mus = ctx.createGain();
-    this.mus.gain.value = this.music ? 0.32 : 0;
+    this.mus.gain.value = this.music && !this.podsIn ? 0.32 : 0;
     this.mus.connect(this.master);
     // reverb from a generated impulse
     this.verb = ctx.createConvolver();
@@ -43,7 +52,7 @@ export class SoundScape {
     this.verbGain = ctx.createGain();
     this.verbGain.gain.value = 0.5;
     this.verb.connect(this.verbGain);
-    this.verbGain.connect(this.master);
+    this.verbGain.connect(this.world);
     this.noise = this.noiseBuffer(2, 'white');
     this.brown = this.noiseBuffer(4, 'brown');
     this.loadCries();
@@ -101,7 +110,34 @@ export class SoundScape {
   setMusic(on) {
     this.music = on;
     if (!this.ctx) return;
-    this.mus.gain.setTargetAtTime(on ? 0.32 : 0, this.ctx.currentTime, 0.8);
+    this.mus.gain.setTargetAtTime(on && !this.podsIn ? 0.32 : 0, this.ctx.currentTime, 0.8);
+  }
+  // Earbuds in: the world muffled and quieter, the generative score faded out.
+  setPods(on) {
+    this.podsIn = on;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.world.frequency.setTargetAtTime(on ? 1300 : 20000, t, on ? 0.2 : 0.35);
+    this.worldGain.gain.setTargetAtTime(on ? 0.55 : 1, t, 0.3);
+    this.mus.gain.setTargetAtTime(this.music && !on ? 0.32 : 0, t, on ? 0.4 : 1.2);
+  }
+  // the soft tock of an earbud seating (or coming out), and a small two-note sign
+  podClick(on) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.burst({ dur: 0.05, vol: 0.05, freq: 1700, q: 1.4, dest: this.master, verb: 0 });
+    const notes = on ? [880, 1318.5] : [1318.5, 880];
+    notes.forEach((f, i) => {
+      const o = this.ctx.createOscillator();
+      o.frequency.value = f;
+      const g = this.ctx.createGain();
+      const at = t + 0.12 + i * 0.13;
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(0.018, at + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.5);
+      o.connect(g); g.connect(this.master);
+      o.start(at); o.stop(at + 0.55);
+    });
   }
   setEnv(env) {
     if (env === this.env && this.ambNodes) return;
@@ -208,7 +244,7 @@ export class SoundScape {
         this.nextAmb = t + 3 + Math.random() * 8;
       }
     }
-    if (this.music) this.updateMusic(t);
+    if (this.music && !this.podsIn) this.updateMusic(t);
   }
 
   // ------------------------------------------------------------------ music

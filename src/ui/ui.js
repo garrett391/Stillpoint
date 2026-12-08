@@ -26,6 +26,10 @@ export class UI {
     this.vista = new Vista($('title'));
     $('beginBtn').addEventListener('click', () => handlers.begin());
     $('pauseBtn').addEventListener('click', () => handlers.pause());
+    $('podsBtn').addEventListener('click', () => handlers.pods());
+    $('npPrev').addEventListener('click', () => handlers.song(-1));
+    $('npNext').addEventListener('click', () => handlers.song(1));
+    $('npPlay').addEventListener('click', () => handlers.song(0));
     $('resumeBtn').addEventListener('click', () => handlers.resume());
     $('restartBtn').addEventListener('click', () => handlers.restart());
     $('homeBtn').addEventListener('click', () => handlers.home());
@@ -73,6 +77,18 @@ export class UI {
     }
   }
   hud(on) { $('hud').classList.toggle('hidden', !on); }
+  // earbuds: available (there are songs), in, and what's playing
+  setPods({ available, on, playing, title }) {
+    const b = $('podsBtn');
+    b.classList.toggle('hidden', !available);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+    b.setAttribute('aria-label', on ? 'Take the earbuds out' : 'Put the earbuds in');
+    $('nowPlaying').classList.toggle('hidden', !available || !on);
+    $('npTitle').textContent = title;
+    $('npPlay').classList.toggle('paused', !playing);
+    $('npPlay').setAttribute('aria-label', playing ? 'Pause the music' : 'Play the music');
+  }
   loaded() { $('loading').classList.add('gone'); }
   fatal(msg) { const l = $('loading'); l.classList.add('error'); l.innerHTML = `<span>${msg}</span>`; }
 
