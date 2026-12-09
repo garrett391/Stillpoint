@@ -410,7 +410,7 @@ export class ClimberController {
               if (isHand(l)) B.vy -= 0.2; else B.vy += 0.05;
               this.sag = isHand(l) ? 0.03 : 0.016;
               if (this.shift && this.shift.limb === l) this.shift = null;
-              this.on('place', { limb: l, hold: a.hold, type: this.holds[a.hold].type, pos: e.p.clone() });
+              this.on('place', { limb: l, hold: a.hold, type: this.holds[a.hold].type, pos: e.p.clone(), reach: a.from.distanceTo(a.to) });
               if (this.topId != null && this.assign.LH === this.topId && this.assign.RH === this.topId && !this.npc) {
                 this.mode = 'top';
                 this.on('top', {});

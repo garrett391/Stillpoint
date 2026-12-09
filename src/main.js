@@ -310,6 +310,7 @@ function loadRoute(id, { preview = true, keepState = false, hist = true } = {}) 
   const model = ensureModel(look);
   model.setPods(G.pods);
   G.C = new ClimberController({ wall, holds: data.holds, dims: makeDims(LOOKS[look].scale), model, start: data.start, topId: data.top, pump: def.pump || 1, on: onClimbEvent });
+  G.effortAt = -99;
   model.update(G.C.pose, 0.016);
   // rope / strap
   G.strand?.dispose(); G.strand2?.dispose();
@@ -469,6 +470,20 @@ function doChalk() {
   selectLimb(null);
 }
 
+// A hard catch (a small or slopey hold, a long reach, tiring hands) now and
+// then gets a small effort sound in the climber's voice. Never within eight
+// moves of the last one, or of a fall: about one on an easy route, five or
+// six on the hardest.
+const HARD_HOLD = { crimp: 1, pocket: 0.8, sloper: 0.8, pinch: 0.6, edge: 0.3 };
+function effortOnCatch(d) {
+  const C = G.C;
+  if (!isHand(d.limb) || d.hold == null || d.hold === C.topId) return false;
+  const hard = (HARD_HOLD[d.type] || 0) * 0.6 + clamp((d.reach - 1) / 0.2, 0, 1) * 0.5 + clamp((0.7 - C.grip) / 0.3, 0, 1) * 0.6;
+  if (hard < 0.5 || C.moves - G.effortAt < 8 || Math.random() > 0.8) return false;
+  G.effortAt = C.moves;
+  return audio.effort(LOOKS[G.modelLook]?.voice);
+}
+
 function onClimbEvent(type, d) {
   const C = G.C;
   switch (type) {
@@ -476,7 +491,7 @@ function onClimbEvent(type, d) {
     case 'place': {
       const q = { jug: 1, top: 1, edge: 0.6, pinch: 0.5, sloper: 0.3, pocket: 0.5, crimp: 0.2, foot: 0.1 }[d.type] ?? 0.5;
       if (isHand(d.limb)) { audio.handPlace(q); chalkFX.emit(d.pos, 3, 0.5); } else audio.footPlace();
-      if (C.moves % 4 === 3 && Math.random() < 0.6) setTimeout(() => audio.breath(true, 0.022), 300);
+      if (!effortOnCatch(d) && C.moves % 4 === 3 && Math.random() < 0.6) setTimeout(() => audio.breath(true, 0.022), 300);
       tutorialAfterMove(C.moves);
       if (!G.matchHinted && C.topId != null && (C.assign.LH === C.topId) !== (C.assign.RH === C.topId)) {
         G.matchHinted = true;
@@ -495,7 +510,7 @@ function onClimbEvent(type, d) {
     }
     case 'chalkDip': audio.chalk(); chalkFX.emit(d.pos, 6, 0.8); break;
     case 'chalkDone': chalkFX.emit(d.pos, 3, 0.4); break;
-    case 'slip': audio.slip(LOOKS[G.modelLook]?.voice); ui.toast('The rope catches you. Breathe.', 3200); selectLimb(null); if (G.podsPending) podsSeated(); break;
+    case 'slip': G.effortAt = C.moves; audio.slip(LOOKS[G.modelLook]?.voice); ui.toast('The rope catches you. Breathe.', 3200); selectLimb(null); if (G.podsPending) podsSeated(); break;
     case 'podsTouch': podsSeated(); break;
     case 'top': finishRoute(); break;
   }

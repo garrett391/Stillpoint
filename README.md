@@ -2,7 +2,7 @@
 
 A quiet climbing game about presence. Tap a hold, feel the weight settle, solve the route one hold at a time.
 
-Built with three.js. Almost everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the sandstone canyon, the painted landscape on the start page, the holds, the chalk, the room tone and the background music. The exceptions are the climber's voice when they fall, a handful of short recorded clips in `audio/`, and any songs you add to `music/` for the earbuds.
+Built with three.js. Almost everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the sandstone canyon, the painted landscape on the start page, the holds, the chalk, the room tone and the background music. The exceptions are the climber's voice, a handful of short recorded clips in `audio/` (a sound when they fall, and now and then a small effort sound on a hard move), and any songs you add to `music/` for the earbuds.
 
 ## Put it on GitHub Pages
 
@@ -28,7 +28,7 @@ On iPhone, **Share → Add to Home Screen** runs it full screen.
 - **Tap the route name** (top left), or Routes in the pause menu, to see the other routes. They open over your climb, which waits just as you left it: back (or that same route) returns you to it, and another route starts that one.
 - Pause (top right) to start again. After you finish a climb, Routes takes you to the routes page, which has a way back to the start. Your phone's back gesture (or `Esc`) steps back out the same way: routes over the climb, climb, routes, start.
 
-At the bottom of the routes page, **How to climb** has these tips and **Settings** has the switches: your climber, Sound, Game music (the game's own background music; the earbuds songs play either way) and Hints (the thin rings around the holds you can reach). How to climb is in the pause menu too, and its **Show me the tips again** button brings back the tips from your first climb.
+At the bottom of the routes page, **How to climb** has these tips and **Settings** has the switches: your climber, Sound, Game music (the game's own background music; the earbuds songs play either way) and Hints (the thin rings around the holds you can reach). How to climb and Settings are in the pause menu too, and How to climb's **Show me the tips again** button brings back the tips from your first climb.
 
 ### Earbuds and your own music
 
@@ -111,5 +111,6 @@ tools/                 route generator, playlist builder and a character turnaro
 - [Inter](https://rsms.me/inter/) by Rasmus Andersson (SIL Open Font License 1.1). The licence is in `fonts/`.
 - The songs in `music/` were made with Google Gemini for this game.
 - Voice clips in `audio/`, from [Freesound](https://freesound.org), all CC0 (public domain). Trimmed and levelled; no credit required, given with thanks:
-  - `f-*`: [Reitanna](https://freesound.org/people/Reitanna/): sounds [242659](https://freesound.org/s/242659/), [344004](https://freesound.org/s/344004/), [242623](https://freesound.org/s/242623/), [252235](https://freesound.org/s/252235/), [241559](https://freesound.org/s/241559/), [252224](https://freesound.org/s/252224/).
+  - `f-*`: [Reitanna](https://freesound.org/people/Reitanna/): sounds [242659](https://freesound.org/s/242659/), [344004](https://freesound.org/s/344004/), [242623](https://freesound.org/s/242623/), [252235](https://freesound.org/s/252235/), [241559](https://freesound.org/s/241559/), [252224](https://freesound.org/s/252224/); effort sounds [242651](https://freesound.org/s/242651/), [252232](https://freesound.org/s/252232/), [252236](https://freesound.org/s/252236/), [252231](https://freesound.org/s/252231/).
   - `m-*`: [Sadiquecat](https://freesound.org/people/Sadiquecat/), from the pack *U67 Voice Acting – Generic NPC sounds and words*: sounds [801210](https://freesound.org/s/801210/), [800978](https://freesound.org/s/800978/), [800984](https://freesound.org/s/800984/), [800981](https://freesound.org/s/800981/), [800983](https://freesound.org/s/800983/), [800980](https://freesound.org/s/800980/).
+  - `m-effort-*`: [salemaudio](https://freesound.org/people/salemaudio/): four takes from sound [803168](https://freesound.org/s/803168/), *Soft Male Vocal, Short Pained/Exertion Groans*.

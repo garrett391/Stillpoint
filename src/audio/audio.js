@@ -1,5 +1,5 @@
-// Sound is synthesised, apart from the climber's voice on a fall: a few short
-// recorded clips (CC0, credited in the README). Physical, close, quiet.
+// Sound is synthesised, apart from the climber's voice: a few short recorded
+// clips (CC0, credited in the README). Physical, close, quiet.
 // Ambient room tone / wind, sparse generative music, and small body sounds.
 
 // What comes out on a fall, one per slip, in the climber's voice. `at` is
@@ -9,6 +9,9 @@ const CRIES = {
   grunt: { at: 0.24, vol: 0.16, n: { f: 3, m: 3 } }, // the rope takes the weight
   ugh: { at: 0.62, vol: 0.14, n: { f: 2, m: 1 } }, // fed up, once the swing settles
 };
+// A small effort sound as a hand latches a hard hold: softer clips than the
+// fall's, and quieter than the hand landing, so it's half-noticed.
+const EFFORT = { at: 0, vol: 0.07, n: { f: 4, m: 4 } };
 
 export class SoundScape {
   constructor() {
@@ -65,7 +68,7 @@ export class SoundScape {
   loadCries() {
     this.cries = { f: {}, m: {} };
     for (const voice of ['f', 'm']) {
-      for (const [kind, c] of Object.entries(CRIES)) {
+      for (const [kind, c] of Object.entries({ ...CRIES, effort: EFFORT })) {
         const list = (this.cries[voice][kind] = []);
         for (let i = 1; i <= c.n[voice]; i++) {
           fetch(`audio/${voice}-${kind}-${i}.mp3`)
@@ -424,6 +427,7 @@ export class SoundScape {
     const played = this.cry(voice, kind);
     if (!played || kind !== 'ugh') this.breath(true, 0.05, 0.7);
   }
+  effort(voice = 'f') { return this.cry(voice, 'effort'); }
   cry(voice, kind) {
     if (!this.ctx || !this.sound) return false;
     const list = this.cries?.[voice]?.[kind];
@@ -431,7 +435,7 @@ export class SoundScape {
     let buf = list[Math.floor(Math.random() * list.length)];
     if (buf === this.lastClip && list.length > 1) buf = list[(list.indexOf(buf) + 1) % list.length];
     this.lastClip = buf;
-    const ctx = this.ctx, c = CRIES[kind], t = ctx.currentTime + c.at;
+    const ctx = this.ctx, c = CRIES[kind] || EFFORT, t = ctx.currentTime + c.at;
     const s = ctx.createBufferSource();
     s.buffer = buf;
     s.playbackRate.value = 0.97 + Math.random() * 0.06; // never quite the same twice
