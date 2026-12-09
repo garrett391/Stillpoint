@@ -42,19 +42,15 @@ export class UI {
     for (const b of document.querySelectorAll('#lookSeg button')) {
       b.addEventListener('click', () => handlers.look(b.dataset.look));
     }
-    // the same switch can be in more than one place (settings card, pause menu)
-    const opts = [...document.querySelectorAll('input[data-opt]')];
-    for (const i of opts) {
-      i.addEventListener('change', () => {
-        for (const j of opts) if (j.dataset.opt === i.dataset.opt) j.checked = i.checked;
-        handlers.setting(i.dataset.opt, i.checked);
-      });
+    for (const i of document.querySelectorAll('input[data-opt]')) {
+      i.addEventListener('change', () => handlers.setting(i.dataset.opt, i.checked));
     }
     // cards over a screen: how to climb, settings
     this.sheet = null;
     $('howBtn').addEventListener('click', () => this.openSheet('how'));
     $('pauseHowBtn').addEventListener('click', () => this.openSheet('how'));
     $('setBtn').addEventListener('click', () => this.openSheet('set'));
+    $('pauseSetBtn').addEventListener('click', () => this.openSheet('set'));
     $('tipsAgainBtn').addEventListener('click', () => { handlers.tipsAgain(); this.showTips(); });
     for (const sh of document.querySelectorAll('.sheet')) {
       sh.addEventListener('click', (e) => { if (e.target === sh || e.target.closest('[data-close]')) this.closeSheet(); });

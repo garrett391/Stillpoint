@@ -339,8 +339,9 @@ function loadRoute(id, { preview = true, keepState = false, hist = true } = {}) 
   store.data.last = def.id;
   store.save();
   if (keepState && (G.state === 'menu' || G.state === 'title')) return;
-  // a new climber from the routes over a climb: that climb starts again from the ground
-  if (keepState && G.picking) { G.prevState = 'climb'; return; }
+  // a new climber chosen with the climb paused (or the routes open over it):
+  // that climb starts again from the ground, and waits until you go back to it
+  if (keepState && G.state === 'paused') { G.prevState = 'climb'; return; }
   G.picking = false;
   if (hist) mark('climb');
   ui.show(null);
