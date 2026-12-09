@@ -39,7 +39,7 @@ To add songs:
 2. Run `npm run build` (or `npm run music` for just the playlist). This writes `music/playlist.json`, which the game reads.
 3. Commit the songs and `music/playlist.json`.
 
-The title shown is the song's title tag if it has one, otherwise the file name without the number. With no songs in `music/`, the button stays hidden.
+The title shown is the song's mp3 title tag if it has one, otherwise the file name without the number. A picture with the same name (`01 Morning light.jpg`) becomes the song's cover on the lock screen. With no songs in `music/`, the button stays hidden.
 
 ## Routes
 
@@ -106,6 +106,7 @@ tools/                 route generator, playlist builder and a character turnaro
 
 - [three.js](https://threejs.org) (MIT licence), bundled into `game.js`.
 - [Inter](https://rsms.me/inter/) by Rasmus Andersson (SIL Open Font License 1.1). The licence is in `fonts/`.
+- The songs in `music/` were made with Google Gemini for this game.
 - Voice clips in `audio/`, from [Freesound](https://freesound.org), all CC0 (public domain). Trimmed and levelled; no credit required, given with thanks:
   - `f-*`: [Reitanna](https://freesound.org/people/Reitanna/): sounds [242659](https://freesound.org/s/242659/), [344004](https://freesound.org/s/344004/), [242623](https://freesound.org/s/242623/), [252235](https://freesound.org/s/252235/), [241559](https://freesound.org/s/241559/), [252224](https://freesound.org/s/252224/).
   - `m-*`: [Sadiquecat](https://freesound.org/people/Sadiquecat/), from the pack *U67 Voice Acting – Generic NPC sounds and words*: sounds [801210](https://freesound.org/s/801210/), [800978](https://freesound.org/s/800978/), [800984](https://freesound.org/s/800984/), [800981](https://freesound.org/s/800981/), [800983](https://freesound.org/s/800983/), [800980](https://freesound.org/s/800980/).

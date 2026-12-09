@@ -1,3 +1,28 @@
 {
-  "tracks": []
+  "tracks": [
+    {
+      "file": "music/01%20Golden%20Hour%20Ascent.m4a",
+      "title": "Golden Hour Ascent",
+      "art": "music/01%20Golden%20Hour%20Ascent.jpg"
+    },
+    {
+      "file": "music/02%20Summit%20Breeze.m4a",
+      "title": "Summit Breeze"
+    },
+    {
+      "file": "music/03%20Sun-Soaked%20Ridge.m4a",
+      "title": "Sun-Soaked Ridge",
+      "art": "music/03%20Sun-Soaked%20Ridge.jpg"
+    },
+    {
+      "file": "music/04%20Chalk%20on%20My%20Hands.m4a",
+      "title": "Chalk on My Hands",
+      "art": "music/04%20Chalk%20on%20My%20Hands.jpg"
+    },
+    {
+      "file": "music/05%20Above%20the%20Treeline.m4a",
+      "title": "Above the Treeline",
+      "art": "music/05%20Above%20the%20Treeline.jpg"
+    }
+  ]
 }

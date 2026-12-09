@@ -3,7 +3,8 @@
 //
 // Songs play in file-name order, so number them to choose it (01 …, 02 …).
 // Each song's title comes from its ID3 title tag when it has one, otherwise
-// from its file name.
+// from its file name. A picture with the same name (.jpg or .png) becomes the
+// song's cover on the phone's lock screen.
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 
 const DIR = new URL('../music/', import.meta.url);
@@ -39,18 +40,25 @@ function id3Title(buf) {
   return '';
 }
 
-// "03_morning-climb (final).mp3" → "Morning climb (final)"
+// "03_morning-climb.mp3" → "Morning climb"; "04 Sun-Soaked Ridge.m4a" →
+// "Sun-Soaked Ridge" (a name that already has spaces keeps its hyphens).
 function fromName(name) {
-  const s = name.replace(TYPES, '').replace(/^\d+[\s._-]*/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let s = name.replace(TYPES, '').replace(/^\d+[\s._-]*/, '').trim();
+  s = s.replace(/\s/.test(s) ? /_+/g : /[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
   return s ? s[0].toUpperCase() + s.slice(1) : name;
 }
 
 if (!existsSync(DIR)) mkdirSync(DIR);
-const files = readdirSync(DIR).filter((f) => TYPES.test(f)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+const all = readdirSync(DIR);
+const files = all.filter((f) => TYPES.test(f)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 const tracks = files.map((f) => {
   let title = '';
   try { title = id3Title(readFileSync(new URL(f, DIR))); } catch (e) { /* unreadable: use the name */ }
-  return { file: `music/${encodeURIComponent(f)}`, title: title || fromName(f) };
+  const t = { file: `music/${encodeURIComponent(f)}`, title: title || fromName(f) };
+  const base = f.replace(TYPES, '');
+  const art = all.find((a) => a.replace(/\.(jpe?g|png)$/i, '') === base && a !== f);
+  if (art) t.art = `music/${encodeURIComponent(art)}`;
+  return t;
 });
 writeFileSync(new URL('playlist.json', DIR), `${JSON.stringify({ tracks }, null, 2)}\n`);
 console.log(`music/playlist.json: ${tracks.length} song${tracks.length === 1 ? '' : 's'}`);

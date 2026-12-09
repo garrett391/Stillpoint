@@ -102,7 +102,11 @@ export class MusicPlayer {
     const ms = navigator.mediaSession;
     if (!ms) return;
     try {
-      if (this.title && window.MediaMetadata) ms.metadata = new MediaMetadata({ title: this.title, artist: 'Stillpoint' });
+      const t = this.tracks[this.i];
+      if (t && window.MediaMetadata) {
+        const art = t.art ? [{ src: new URL(t.art, location.href).href, type: /\.png$/i.test(t.art) ? 'image/png' : 'image/jpeg' }] : [];
+        ms.metadata = new MediaMetadata({ title: t.title || '', artist: 'Stillpoint', artwork: art });
+      }
       if (!this._handlers) {
         this._handlers = true;
         ms.setActionHandler('play', () => { this.wanted = true; this.play(); });
