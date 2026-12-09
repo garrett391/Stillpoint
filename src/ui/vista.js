@@ -238,8 +238,7 @@ export class Vista {
     for (let x = 0; x < W; x += 3 + rnd() * 20) ctx.fillRect(x, L - 0.4, 2 + rnd() * 26, 0.9);
 
     // ---------------------------------------------- foreground
-    // A granite shoulder in the near corner with two pines on it, and
-    // someone sitting at the top of it, looking out.
+    // A granite shoulder in the near corner with two pines on it.
     {
       const s = Math.min(H * 0.9, W * 1.25);
       const ox = W, oy = H;
@@ -309,25 +308,6 @@ export class Vista {
       };
       pine(ox - s * 0.07, edge(ox - s * 0.07) + s * 0.004, s * 0.42, 5);
       pine(ox - s * 0.15, edge(ox - s * 0.15) + s * 0.004, s * 0.27, 9);
-      // the climber: sitting on the top of the rock, knees up, facing the water
-      const u = s * 0.0115;
-      const fx = xt - s * 0.03, fy = edge(xt - s * 0.03) + s * 0.003;
-      ctx.fillStyle = rgba(mix(PINE, ROCK, 0.3));
-      ctx.strokeStyle = ctx.fillStyle;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = u * 0.9;
-      ctx.beginPath(); // back, from hip to shoulder, leaning forward a little
-      ctx.moveTo(fx, fy - u * 0.4); ctx.lineTo(fx - u * 0.55, fy - u * 2.6); ctx.stroke();
-      ctx.lineWidth = u * 0.75;
-      ctx.beginPath(); // thigh up to the knee, shin down to the rock
-      ctx.moveTo(fx, fy - u * 0.4); ctx.lineTo(fx - u * 1.6, fy - u * 1.5); ctx.lineTo(fx - u * 2.1, fy); ctx.stroke();
-      ctx.lineWidth = u * 0.5;
-      ctx.beginPath(); // arm wrapped round the knee
-      ctx.moveTo(fx - u * 0.5, fy - u * 2.3); ctx.lineTo(fx - u * 1.3, fy - u * 1.3); ctx.lineTo(fx - u * 1.75, fy - u * 1.25); ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(fx - u * 0.75, fy - u * 3.35, u * 0.62, 0, Math.PI * 2);
-      ctx.fill();
     }
 
     // ---------------------------------------------- grain, like paper

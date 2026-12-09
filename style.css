@@ -71,7 +71,7 @@ svg { display: block; }
 #podsBtn.on circle { fill: rgba(58, 55, 51, 0.12); }
 .np {
   position: absolute; top: calc(66px + var(--safe-t)); right: calc(14px + var(--safe-r));
-  display: flex; align-items: center; gap: 2px; padding: 4px 12px 4px 4px; border-radius: 14px; max-width: min(62vw, 300px);
+  display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 4px; border-radius: 14px; max-width: min(62vw, 300px);
   animation: fade 0.6s ease both;
 }
 .np button { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; }
@@ -81,7 +81,13 @@ svg { display: block; }
 #npPlay .pp-play { display: none; }
 #npPlay.paused .pp-play { display: inline; }
 #npPlay.paused .pp-pause { display: none; }
-.np-title { min-width: 0; margin-left: 6px; font-size: 13px; font-weight: 400; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A song title too long for the pill drifts across to its end and back,
+   resting at each end. The 6px padding is where it fades in and out. */
+.np-title { min-width: 0; padding: 0 6px; font-size: 13px; font-weight: 400; color: var(--ink-2); white-space: nowrap; overflow: hidden; }
+.np-title span { display: inline-block; }
+.np-title.pan { mask-image: linear-gradient(90deg, transparent, #000 6px, #000 calc(100% - 6px), transparent); }
+.np-title.pan span { animation: np-pan var(--pan-t, 6s) ease-in-out infinite alternate; }
+@keyframes np-pan { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(var(--pan-x, 0)); } }
 .hud-r {
   position: absolute; right: calc(22px + var(--safe-r)); top: 50%; transform: translateY(-50%);
   width: 24px; height: min(40vh, 300px); pointer-events: none !important;
@@ -303,6 +309,9 @@ h1 { font-weight: 300; font-size: clamp(34px, 7vw, 64px); letter-spacing: 0.32em
 }
 @media (prefers-reduced-motion: reduce) {
   .screen, .vista *, .vista .birds path { animation: none; }
+  .np-title { text-overflow: ellipsis; }
+  .np-title.pan { mask-image: none; }
+  .np-title span, .np-title.pan span { display: inline; animation: none; }
   .vista .birds { display: none; }
   .grip-ring { transition: stroke 1.2s ease; }
 }

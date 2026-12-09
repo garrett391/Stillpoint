@@ -60,7 +60,8 @@ export class UI {
     }
     // the route list fades out at the bottom while there's more below
     $('routeList').addEventListener('scroll', () => this.listFade(), { passive: true });
-    window.addEventListener('resize', () => this.listFade());
+    window.addEventListener('resize', () => { this.listFade(); this.fitTitle(); });
+    document.fonts?.ready.then(() => this.fitTitle());
   }
 
   setSettings(s) {
@@ -104,6 +105,23 @@ export class UI {
     const l = $('routeList');
     l.classList.toggle('more', l.scrollTop + l.clientHeight < l.scrollHeight - 4);
   }
+  // A song title too long for the earbuds pill drifts across to its end and
+  // back (the drift itself is in the CSS). It starts over for each new song.
+  fitTitle() {
+    const span = $('npTitle'), box = span.parentElement;
+    const room = box.getBoundingClientRect().width - 12; // less the fade at each side
+    const over = room > 0 ? Math.ceil(span.getBoundingClientRect().width - room) : 0;
+    const key = over > 3 ? `${span.textContent}|${over}` : '';
+    if (key === this.panKey) return;
+    this.panKey = key;
+    box.classList.remove('pan');
+    if (!key) return;
+    box.style.setProperty('--pan-x', `${-over}px`);
+    // about 24px a second while it moves, which is 64% of each pass
+    box.style.setProperty('--pan-t', `${Math.max(3, over / 24 / 0.64).toFixed(2)}s`);
+    void box.offsetWidth;
+    box.classList.add('pan');
+  }
 
   show(name) {
     this.closeSheet(true);
@@ -120,7 +138,7 @@ export class UI {
       this.leaveT = setTimeout(() => t.classList.add('hidden'), 900);
     }
   }
-  hud(on) { $('hud').classList.toggle('hidden', !on); }
+  hud(on) { $('hud').classList.toggle('hidden', !on); this.fitTitle(); }
   // earbuds: available (there are songs), in, and what's playing
   setPods({ available, on, playing, title }) {
     const b = $('podsBtn');
@@ -131,6 +149,7 @@ export class UI {
     $('nowPlaying').classList.toggle('hidden', !available || !on);
     $('podsTip').classList.toggle('hidden', !available);
     $('npTitle').textContent = title;
+    this.fitTitle();
     $('npPlay').classList.toggle('paused', !playing);
     $('npPlay').setAttribute('aria-label', playing ? 'Pause the music' : 'Play the music');
   }
