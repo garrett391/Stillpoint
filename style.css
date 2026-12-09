@@ -161,7 +161,10 @@ svg { display: block; }
 .title-top, .title-bottom { position: relative; max-width: 520px; }
 .title-top .sub { margin-bottom: 0; }
 .title-bottom .pill { min-width: 150px; background: rgba(244, 240, 234, 0.62); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-color: rgba(58, 55, 51, 0.45); }
-.title-bottom .fine { margin: 16px 0 0; color: rgba(244, 240, 234, 0.92); text-shadow: 0 1px 6px rgba(40, 46, 50, 0.35); }
+.title-bottom .fine {
+  display: block; width: fit-content; margin: 16px 0 0; padding: 6px 13px; border-radius: 999px; color: var(--ink);
+  background: rgba(244, 240, 234, 0.6); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
 .screen.leaving { animation: fade-out 0.9s ease both; pointer-events: none; }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
 /* the painted landscape behind the start page */
