@@ -46,6 +46,8 @@ const ui = new UI({
   selectLimb: (l) => { if (G.state === 'climb') { selectLimb(G.selected === l ? null : l); audio.ui(); } },
   pods: () => togglePods(),
   song: (d) => { audio.init(); audio.ui(); if (d === 0) player.toggle(); else player.step(d); },
+  tipsAgain: () => { store.data.tut = 0; store.save(); audio.ui(); },
+  tap: () => audio.ui(),
 });
 ui.setSettings(store.data);
 
@@ -389,6 +391,12 @@ function mark(place) {
 window.addEventListener('popstate', () => {
   const want = histAt().place;
   if (want === placeOf(G.state)) return; // a button already took us there
+  if (ui.sheetOpen) {
+    // with a card open, back just closes the card: put the step back and stay
+    ui.closeSheet();
+    try { history.pushState({ place: placeOf(G.state), below: want }, ''); } catch (e) { /* ignore */ }
+    return;
+  }
   audio.ui();
   if (want === 'title') toTitle();
   else if (want === 'routes') toMenu();
@@ -456,6 +464,10 @@ function tutorialAfterMove(moves) {
   if (s.tut === 1 && moves >= 3) { ui.toast('To choose a limb yourself, tap a hand or foot first — or the little figure.', 5200); s.tut = 2; store.save(); }
   else if (s.tut === 2 && moves >= 8) { ui.toast('The ring around Chalk is your grip. Big holds and good feet let it recover.', 5200); s.tut = 3; store.save(); }
   else if (s.tut === 3 && moves >= 13) { ui.toast('Tap Chalk to top the ring up before it runs out. Drag to look around.', 5200); s.tut = 4; store.save(); }
+  else if (s.tut === 4 && moves >= 19 && player.available) {
+    if (!G.pods) ui.toast('Tap the earbuds at the top to put them in and play some songs.', 5200);
+    s.tut = 5; store.save();
+  }
 }
 
 function finishRoute() {
@@ -582,6 +594,8 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   // Enter or Space on a focused button already presses it
   const onButton = (k === 'enter' || k === ' ') && e.target.closest?.('button, summary, input');
+  // a card is open over the screen: Esc closes it, and the game keys wait
+  if (ui.sheetOpen) { if (k === 'escape') ui.closeSheet(); return; }
   if (G.state === 'title') {
     if ((k === 'enter' || k === ' ') && !onButton) { e.preventDefault(); ui.h.begin(); }
   } else if (G.state === 'menu') {

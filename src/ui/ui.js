@@ -41,21 +41,31 @@ export class UI {
     for (const b of document.querySelectorAll('#lookSeg button')) {
       b.addEventListener('click', () => handlers.look(b.dataset.look));
     }
-    const pairs = [['optSound', 'optSound2', 'sound'], ['optMusic', 'optMusic2', 'music'], ['optHints', 'optHints2', 'hints']];
-    for (const [a, b, key] of pairs) {
-      for (const id of [a, b]) {
-        $(id).addEventListener('change', (e) => {
-          $(a).checked = $(b).checked = e.target.checked;
-          handlers.setting(key, e.target.checked);
-        });
-      }
+    // the same switch can be in more than one place (settings card, pause menu)
+    const opts = [...document.querySelectorAll('input[data-opt]')];
+    for (const i of opts) {
+      i.addEventListener('change', () => {
+        for (const j of opts) if (j.dataset.opt === i.dataset.opt) j.checked = i.checked;
+        handlers.setting(i.dataset.opt, i.checked);
+      });
     }
+    // cards over a screen: how to climb, settings
+    this.sheet = null;
+    $('howBtn').addEventListener('click', () => this.openSheet('how'));
+    $('pauseHowBtn').addEventListener('click', () => this.openSheet('how'));
+    $('setBtn').addEventListener('click', () => this.openSheet('set'));
+    $('tipsAgainBtn').addEventListener('click', () => { handlers.tipsAgain(); this.showTips(); });
+    for (const sh of document.querySelectorAll('.sheet')) {
+      sh.addEventListener('click', (e) => { if (e.target === sh || e.target.closest('[data-close]')) this.closeSheet(); });
+    }
+    // the route list fades out at the bottom while there's more below
+    $('routeList').addEventListener('scroll', () => this.listFade(), { passive: true });
+    window.addEventListener('resize', () => this.listFade());
   }
 
   setSettings(s) {
-    $('optSound').checked = $('optSound2').checked = s.sound;
-    $('optMusic').checked = $('optMusic2').checked = s.music;
-    $('optHints').checked = $('optHints2').checked = s.hints;
+    this.s = s;
+    for (const i of document.querySelectorAll('input[data-opt]')) i.checked = !!s[i.dataset.opt];
     for (const b of document.querySelectorAll('#lookSeg button')) {
       const on = b.dataset.look === s.look;
       b.classList.toggle('on', on);
@@ -63,7 +73,41 @@ export class UI {
     }
   }
 
+  openSheet(name) {
+    this.closeSheet(true);
+    const sh = $(`${name}Sheet`);
+    this.sheet = sh;
+    this.sheetFrom = document.activeElement;
+    if (name === 'how') this.showTips();
+    sh.classList.remove('hidden');
+    sh.querySelector('.sheet-body').scrollTop = 0;
+    sh.querySelector('.sheet-panel').focus({ preventScroll: true });
+    this.h.tap();
+  }
+  closeSheet(quiet) {
+    if (!this.sheet) return;
+    this.sheet.classList.add('hidden');
+    this.sheet = null;
+    if (this.sheetFrom && document.contains(this.sheetFrom)) this.sheetFrom.focus?.({ preventScroll: true });
+    this.sheetFrom = null;
+    if (!quiet) this.h.tap();
+  }
+  get sheetOpen() { return !!this.sheet; }
+  // the first-climb tips: offer to show them again, unless they're already due
+  showTips() {
+    const b = $('tipsAgainBtn');
+    const due = !!this.s && this.s.tut === 0;
+    b.disabled = due;
+    b.textContent = due ? 'Tips are on for your next climb' : 'Show me the tips again';
+  }
+  listFade() {
+    const l = $('routeList');
+    l.classList.toggle('more', l.scrollTop + l.clientHeight < l.scrollHeight - 4);
+  }
+
   show(name) {
+    this.closeSheet(true);
+    if (name === 'menu') requestAnimationFrame(() => this.listFade());
     for (const s of this.screens) if (s !== 'title') $(s).classList.toggle('hidden', s !== name);
     const t = $('title');
     if (name === 'title') {
@@ -85,6 +129,7 @@ export class UI {
     b.setAttribute('aria-pressed', on);
     b.setAttribute('aria-label', on ? 'Take the earbuds out' : 'Put the earbuds in');
     $('nowPlaying').classList.toggle('hidden', !available || !on);
+    $('podsTip').classList.toggle('hidden', !available);
     $('npTitle').textContent = title;
     $('npPlay').classList.toggle('paused', !playing);
     $('npPlay').setAttribute('aria-label', playing ? 'Pause the music' : 'Play the music');
