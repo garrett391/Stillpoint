@@ -90,18 +90,73 @@ export class ClimberController {
     return (w.z(x, y) * 2 + w.z(x + r, y) + w.z(x - r, y) + w.z(x, y + r) + w.z(x, y - r)) / 6;
   }
 
-  shoulderPos(side, out) {
-    const { x, y, th } = this.body, d = this.dims;
+  shoulderPos(side, out, at = this.body) {
+    const { x, y, th } = at, d = this.dims;
     const c = Math.cos(th), s = Math.sin(th);
     const mx = x - s * d.ps, my = y + c * d.ps;
     const sx = mx + c * side * d.sh, sy = my + s * side * d.sh;
     return out.set(sx, sy, this.bodyZ(sx, sy) + d.shoulderZ);
   }
-  hipPos(side, out) {
-    const { x, y, th } = this.body, d = this.dims;
+  hipPos(side, out, at = this.body) {
+    const { x, y, th } = at, d = this.dims;
     const c = Math.cos(th), s = Math.sin(th);
     const hx = x + c * side * d.hh, hy = y + s * side * d.hh - 0.05;
     return out.set(hx, hy, this.bodyZ(hx, hy) + d.hipZ);
+  }
+
+  // Where a travelling limb is `k` of the way along its move (0 to 1), before
+  // any way round the body.
+  pathAt(limb, a, k, out) {
+    out.lerpVectors(a.from, a.to, easeInOut(k)).addScaledVector(a.toN, Math.sin(Math.PI * k) * a.lift);
+    if (isHand(limb)) out.y += Math.sin(Math.PI * k) * 0.03;
+    return out;
+  }
+
+  // A limb on its way to a hold goes round the body, not through it: a foot
+  // stepping across passes under its hip and a hand passes beside its
+  // shoulder, so the leg or arm is never folded flat on the way, where its
+  // knee or elbow would have nowhere to point and would whip round. The
+  // straight way is checked against where the hip or shoulder will be, the
+  // body followed forward through its weight shift just as update() moves
+  // it; if it passes too close, it bows away, most at its closest point and
+  // not at all at either end.
+  planDetour(limb, a) {
+    const hand = isHand(limb), side = sideOf(limb), d = this.dims, B = this.body, T = this.target;
+    const need = (hand ? 0.27 : 0.42) * d.scale;
+    const S = this.shift && this.shift.limb === limb ? this.shift : null;
+    const [w, z] = this.mode === 'recover' ? [3.2, 0.9] : [5.4, 0.74];
+    const p = new THREE.Vector3(), r = new THREE.Vector3(), at = { x: B.x, y: B.y, th: B.th };
+    let vx = B.vx, vy = B.vy, vt = B.vth, sag = this.sag;
+    let near = Infinity, nk = 0.5, ox = 0, oy = 0, oz = 0;
+    const h = 1 / 60, end = a.delay + a.dur * 0.9;
+    for (let t = h; t <= end; t += h) {
+      let tx = T.x, ty = T.y, tt = T.th;
+      if (S) {
+        const pre = easeInOut(clamp(t / (a.delay + a.dur * 0.35), 0, 1));
+        const post = easeInOut(clamp((t - a.delay - a.dur * 0.3) / (a.dur * 0.7), 0, 1));
+        const mx = S.from.x + (S.mid.x - S.from.x) * pre, my = S.from.y + (S.mid.y - S.from.y) * pre, mt = S.from.th + (S.mid.th - S.from.th) * pre;
+        tx = mx + (T.x - mx) * post; ty = my + (T.y - my) * post; tt = mt + (T.th - mt) * post;
+      }
+      sag *= Math.exp(-h / 0.9);
+      vx += (w * w * (tx - at.x) - 2 * z * w * vx) * h;
+      vy += (w * w * (ty - sag - at.y) - 2 * z * w * vy) * h;
+      vt += (w * w * (tt - at.th) - 2 * z * w * vt) * h;
+      at.x += vx * h; at.y += vy * h; at.th += vt * h;
+      const k = (t - a.delay) / a.dur;
+      if (k < 0.1) continue;
+      if (hand) this.shoulderPos(side, r, at); else this.hipPos(side, r, at);
+      this.pathAt(limb, a, k, p);
+      const dist = p.distanceTo(r);
+      if (dist < near) { near = dist; nk = k; ox = p.x - r.x; oy = p.y - r.y; oz = p.z - r.z; }
+    }
+    if (near >= need) return;
+    // away from the hip or shoulder across the wall, or, passing right over
+    // it, downward
+    const flat = Math.hypot(ox, oy), want = Math.sqrt(Math.max(0, need * need - oz * oz));
+    let dx = ox / flat, dy = oy / flat, by = want - flat;
+    if (!(flat > 0.04 * d.scale)) { dx = 0; dy = -1; by = want + oy; }
+    a.detour = new THREE.Vector3(dx * by, dy * by, 0);
+    a.peak = clamp(nk, 0.2, 0.8);
   }
   danglePos(limb, out) {
     const side = sideOf(limb);
@@ -203,6 +258,7 @@ export class ClimberController {
       kind: 'move', t: 0, delay: hand ? 0.26 : 0.2, dur: (hand ? 0.44 : 0.36) + dist * (hand ? 0.5 : 0.42),
       from: fromP, to, toN, lift: hand ? 0.1 + dist * 0.06 : 0.075, hold: holdId,
     };
+    this.planDetour(limb, e.anim);
     const h = this.holds[holdId];
     this.focus.set(h.x, h.y, h.z);
     this.idleT = 0;
@@ -298,6 +354,7 @@ export class ClimberController {
       const to = new THREE.Vector3(), toN = new THREE.Vector3();
       this.contactFor(l, to, toN);
       e.anim = { kind: 'move', t: 0, delay: 0.25 + i * 0.22, dur: 0.7, from: e.p.clone(), to, toN, lift: 0.08, hold: this.assign[l], silent: i > 1 };
+      this.planDetour(l, e.anim);
     });
     this.grip = Math.max(this.grip, 0.72);
     this.rateCache = null;
@@ -317,8 +374,11 @@ export class ClimberController {
       const k = clamp((a.t - a.delay) / a.dur, 0, 1);
       if (a.kind === 'move' || a.kind === 'reject') {
         if (a.kind === 'move') {
-          e.p.lerpVectors(a.from, a.to, easeInOut(k)).addScaledVector(a.toN, Math.sin(Math.PI * k) * a.lift);
-          if (isHand(l)) e.p.y += Math.sin(Math.PI * k) * 0.03;
+          this.pathAt(l, a, k, e.p);
+          if (a.detour) {
+            const w = k < a.peak ? (0.5 * k) / a.peak : 0.5 + (0.5 * (k - a.peak)) / (1 - a.peak);
+            e.p.addScaledVector(a.detour, Math.sin(Math.PI * w));
+          }
         } else {
           const kk = Math.sin(Math.PI * k);
           e.p.lerpVectors(a.from, a.to, kk).addScaledVector(a.toN, kk * a.lift);

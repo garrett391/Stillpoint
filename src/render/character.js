@@ -152,9 +152,23 @@ const AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
 const FOOT_YAW_REST = 0.75, FOOT_FOLLOW = 0.8, FOOT_YAW_MIN = -0.1, FOOT_YAW_MAX = 1.15;
 // How far a heel may rise about the toe when the leg is at full stretch.
 const FOOT_LIFT_MAX = 0.8;
-// How far a knee may turn about the hip to ankle line to clear the wall: a
+// How far a knee or elbow may turn about its limb's line to clear the wall: a
 // little past square to the side.
 const KNEE_TURN_MAX = 1.75;
+// How fast a knee or elbow may swing round its limb, in metres a second. When
+// the way it should point changes faster than the limb moves, it swings
+// across at this speed rather than jumping there in one frame.
+const BEND_SPEED = 3;
+// How many times faster a joint swings while it is inside the wall: a knee
+// forced round to its other side, with the wall too close for it to pass in
+// front, gets through quickly.
+const BEND_HURRY = 2.5;
+// How far, in radians, where a joint should point may move in one frame and
+// still be followed at once; more than that is a jump, and spread out.
+const BEND_JUMP = 0.2;
+// How far apart, in radians, a joint's two ways round the wall may be for it
+// to change from one to the other at once.
+const BEND_SWAP = 0.3;
 const _fs = new THREE.Vector3();
 
 export class ClimberModel {
@@ -488,8 +502,13 @@ export class ClimberModel {
     this.ankles = [new THREE.Vector3(), new THREE.Vector3()];
     this.curl = [0.3, 0.3];
     this._headM = new THREE.Matrix4();
-    this._kneeV = Array.from({ length: 5 }, () => new THREE.Vector3());
-    this._kneeWay = [1, 1];
+    this._kneeV = Array.from({ length: 2 }, () => new THREE.Vector3());
+    // knees then elbows: where each one points off its limb's line, and which
+    // way round it last turned to clear the wall
+    this._bend = Array.from({ length: 4 }, () => ({ dir: new THREE.Vector3(), goal: new THREE.Vector3(), axis: new THREE.Vector3(), root: new THREE.Vector3(), way: 1, sweep: 0, live: false }));
+    this._bendV = Array.from({ length: 6 }, () => new THREE.Vector3());
+    this._turns = [{ a: 0, ok: false }, { a: 0, ok: false }];
+    this._dt = 0;
     this.footDirs = [new THREE.Vector3(), new THREE.Vector3()];
     this._plant = [1, 1];
     this._fv = Array.from({ length: 6 }, () => new THREE.Vector3());
@@ -539,7 +558,7 @@ export class ClimberModel {
       fwd.multiplyScalar(back).addScaledVector(UP, -rise).normalize();
     };
     heel(FOOT_YAW_REST);
-    this.placeKnee(hip, target, side, X, Y, Z, wallZ, knee, ankle);
+    this.placeKnee(hip, target, side, X, Y, Z, wallZ, knee, ankle, false);
     // the front of the shin: across it, on the side the knee bends toward
     let yaw = FOOT_YAW_REST;
     toward.subVectors(ankle, hip).normalize();
@@ -587,59 +606,165 @@ export class ClimberModel {
 
   // Knees bend forward, toward the wall (-Z is the front of the body), and open
   // a little outward. When that would push the knee into the wall, the knee
-  // turns about the line from hip to ankle, the one way it can move without
-  // moving the foot, only as far as it takes to clear the wall: a low foot's
-  // knee opens out to the side, the way a climber frogs, and a high foot's
-  // knee rises over the foot, the way a climber steps high. `wallZ(x, y)` is
-  // the wall surface depth; without it there is nothing to clear.
-  //
-  // On a flat wall, turning from the front toward the side or the top only
-  // takes the knee further from the wall, so the turn that just clears it
-  // moves smoothly with the hip and foot. Knees used to try four set
-  // directions in turn, and a step between two that brought the knee back
-  // toward the wall could throw it half a metre from one frame to the next.
-  placeKnee(hip, ankle, side, X, Y, Z, wallZ, knee, end, keepWay = false) {
-    const [pole, axis, front, turn, centre] = this._kneeV;
+  // turns about the line from hip to ankle (see bend): a low foot's knee
+  // opens out to the side, the way a climber frogs, and a high foot's knee
+  // rises over the foot, the way a climber steps high. `wallZ(x, y)` is the
+  // wall surface depth; without it there is nothing to clear. `commit` keeps
+  // where the knee ended up for the next frame; a trial placement doesn't.
+  placeKnee(hip, ankle, side, X, Y, Z, wallZ, knee, end, commit) {
+    const [pole, pull] = this._kneeV;
     pole.copy(X).multiplyScalar(side * 0.55).addScaledVector(Z, -1).addScaledVector(Y, 0.2);
-    twoBone(hip, ankle, this.thigh, this.shin, pole, knee, end);
-    if (!wallZ) return;
-    const minClear = 0.085 * this.S;
-    const clear = () => knee.z - wallZ(knee.x, knee.y);
-    if (clear() >= minClear) return;
-    // the circle the knee can lie on
-    axis.subVectors(end, hip).normalize();
-    centre.copy(hip).addScaledVector(axis, front.subVectors(knee, hip).dot(axis));
-    front.subVectors(knee, centre);
+    const high = clamp(((ankle.x - hip.x) * Y.x + (ankle.y - hip.y) * Y.y + (ankle.z - hip.z) * Y.z) / (0.25 * this.S) + 1, 0, 1);
+    pull.copy(X).multiplyScalar(side * (1 - high)).addScaledVector(Y, high);
+    this.bend(side < 0 ? 0 : 1, hip, ankle, this.thigh, this.shin, pole, pull, wallZ, 0.085 * this.S, knee, end, commit, false);
+  }
+
+  // Elbows point out and down, and back off the wall; a hand below the
+  // shoulder lifts its elbow out behind it. They keep off the wall as knees do.
+  placeArm(i, sp, hand, Xc, Yc, Zc, wallZ, elbow, end) {
+    const side = i === 0 ? -1 : 1;
+    const [pole, pull] = this._kneeV;
+    const below = Math.max(0, clamp((sp.y - hand.y) / 0.4, -1, 1));
+    pole.copy(Xc).multiplyScalar(side * (0.8 - 0.35 * below)).addScaledVector(Yc, -0.6 + 0.9 * below).addScaledVector(Zc, 0.5 + 0.3 * below);
+    pull.copy(Xc).multiplyScalar(side * 0.5).sub(Yc);
+    this.bend(2 + i, sp, hand, this.upperArm, this.foreArm, pole, pull, wallZ, 0.06 * this.S, elbow, end, true, true);
+  }
+
+  // Places the middle joint of a limb, a knee or an elbow (`j`: knees 0 and 1,
+  // elbows 2 and 3), between `root` and `target`. It points the way `pole`
+  // says. If that puts it into the wall it turns about the root to target
+  // line, the one way it can move without moving either end, only as far as
+  // it takes to clear: toward `pull`, or, if it was already turned the other
+  // way, on that way until the two are close, so it never has to cross the
+  // wall to change sides. If it can't clear either way it stays where it
+  // clears most.
+  //
+  // A joint can't jump. When where it should point changes faster than the
+  // limb moves (a hand passing the one reach where "out and down" lies along
+  // the arm, or a knee forced round to its other side) it swings there at
+  // BEND_SPEED. Knees swing through the front, the only way a knee goes;
+  // elbows (`wrap`) go round whichever way misses the wall, and otherwise
+  // keep going the way they set off.
+  bend(j, root, target, a, b, pole, pull, wallZ, minClear, mid, end, commit, wrap) {
+    const st = this._bend[j];
+    const [axis, front, turn, centre, prev, aim] = this._bendV;
+    // a whole-body jump (a new route, a reset) starts afresh
+    const fresh = !st.live || !(this._dt > 0) || st.root.distanceToSquared(root) > 0.04;
+    // Folded almost flat, the line from root to end turns wildly as the end
+    // moves by a little, and the joint would whip round with it: the line
+    // keeps close to where it was instead.
+    aim.subVectors(target, root);
+    const len = aim.length(), fold = 0.25 * (a + b);
+    if (!fresh && len < fold) {
+      aim.addScaledVector(st.axis, 2 * (fold - len));
+      aim.setLength(len).add(root);
+      target = aim;
+    }
+    twoBone(root, target, a, b, pole, mid, end);
+    axis.subVectors(end, root).normalize();
+    centre.copy(root).addScaledVector(axis, front.subVectors(mid, root).dot(axis));
+    front.subVectors(mid, centre);
     const r = front.length();
-    if (r < 1e-5) return;
+    if (r < 1e-5) { if (commit) st.live = false; return; }
     front.divideScalar(r);
-    // a foot below the hip turns its knee out, one at the hip turns it up.
-    // Where the two pull opposite ways, around a leg folded tight beside
-    // the hip, the knee keeps to the way it turned last; `keepWay` keeps it
-    // whatever the pull.
-    const high = clamp(((end.x - hip.x) * Y.x + (end.y - hip.y) * Y.y + (end.z - hip.z) * Y.z) / (0.25 * this.S) + 1, 0, 1);
-    turn.crossVectors(axis, front).normalize();
-    const pull = turn.dot(pole.copy(X).multiplyScalar(side * (1 - high)).addScaledVector(Y, high));
-    const leg = side < 0 ? 0 : 1;
-    if (!keepWay && Math.abs(pull) > 0.15) this._kneeWay[leg] = Math.sign(pull);
-    if (this._kneeWay[leg] < 0) turn.negate();
-    const at = (a) => knee.copy(centre).addScaledVector(front, r * Math.cos(a)).addScaledVector(turn, r * Math.sin(a));
-    // the first turn that clears, then the edge just before it
-    let lo = 0, hi = -1;
+    turn.crossVectors(axis, front);
+    const at = (ang) => mid.copy(centre).addScaledVector(front, r * Math.cos(ang)).addScaledVector(turn, r * Math.sin(ang));
+    const clear = (ang) => { at(ang); return mid.z - wallZ(mid.x, mid.y) - minClear; };
+    let goal = 0, way = st.way, sweep = 0;
+    if (wallZ) {
+      const p = turn.dot(pull);
+      const want = Math.abs(p) > 0.15 * pull.length() ? Math.sign(p) : way;
+      // off the wall it may as well face the way it would turn
+      if (clear(0) >= 0) way = want;
+      else {
+        const up = this.clearTurn(clear, 1, this._turns[0]), down = this.clearTurn(clear, -1, this._turns[1]);
+        if (fresh || (want !== way && up.ok && down.ok && up.a - down.a < BEND_SWAP)) way = want;
+        if (!(way > 0 ? up : down).ok && (way > 0 ? down : up).ok) way = -way;
+        goal = (way > 0 ? up : down).a;
+      }
+    }
+    const goalAt = goal;
+    if (!fresh) {
+      // the joint keeps up with where it should be as that moves, and only a
+      // jump in it is spread out
+      const angleOf = (v) => {
+        prev.copy(v).addScaledVector(axis, -v.dot(axis));
+        return prev.lengthSq() > 1e-6 ? Math.atan2(prev.dot(turn), prev.dot(front)) : NaN;
+      };
+      const wrapped = (d) => (wrap ? d - Math.round(d / (2 * Math.PI)) * 2 * Math.PI : d);
+      const from = angleOf(st.dir), was = angleOf(st.goal);
+      if (from === from) {
+        const moved = was === was ? Math.abs(wrapped(goal - was)) : Infinity;
+        // a knee that has to cross in front of itself to reach its other side
+        // hurries through the wall
+        const hurry = wallZ && clear(from) < -minClear ? BEND_HURRY : 1;
+        const step = (hurry * BEND_SPEED * this._dt) / Math.max(r, 0.05) + (moved < BEND_JUMP ? moved : 0);
+        let d = wrapped(goal - from);
+        if (wrap && Math.abs(d) > step) {
+          // round the way that misses the wall, or if both do, the way it
+          // set off
+          let other = d - Math.sign(d) * 2 * Math.PI;
+          if (st.sweep && Math.sign(d) !== st.sweep) [d, other] = [other, d];
+          if (wallZ) {
+            const keep = this.pathClear(clear, from, d), alt = this.pathClear(clear, from, other);
+            if (keep < 0 && alt > keep + 0.01) d = other;
+          }
+          sweep = Math.sign(d);
+        }
+        goal = from + clamp(d, -step, step);
+      }
+    }
+    at(goal);
+    if (commit) {
+      const c = Math.cos(goalAt), s = Math.sin(goalAt);
+      st.axis.copy(axis);
+      st.goal.copy(front).multiplyScalar(c).addScaledVector(turn, s);
+      st.dir.subVectors(mid, centre).divideScalar(r);
+      st.root.copy(root);
+      st.way = way;
+      st.sweep = sweep;
+      st.live = true;
+    }
+  }
+
+  // The least clearance on the way from turn `from` through `d` more.
+  pathClear(clear, from, d) {
+    let least = Infinity;
+    for (let k = 1; k <= 8; k++) least = Math.min(least, clear(from + (d * k) / 8));
+    return least;
+  }
+
+  // The least turn one way (`dir` 1 or -1) that clears the wall, found to a
+  // fraction of a degree, or, if none up to KNEE_TURN_MAX does, the turn that
+  // comes closest. `clear(angle)` is the clearance left at that turn.
+  clearTurn(clear, dir, out) {
+    let lo = 0, hi = -1, best = 0, bestC = clear(0);
     for (let k = 1; k <= 12; k++) {
       const a = (KNEE_TURN_MAX * k) / 12;
-      at(a);
-      if (clear() >= minClear) { hi = a; break; }
+      const c = clear(dir * a);
+      if (c >= 0) { hi = a; break; }
+      if (c > bestC) { bestC = c; best = a; }
       lo = a;
     }
-    // even turned all the way, the knee is tight: it stays there
-    if (hi < 0) { at(KNEE_TURN_MAX); return; }
-    for (let it = 0; it < 10; it++) {
-      const a = (lo + hi) / 2;
-      at(a);
-      if (clear() >= minClear) hi = a; else lo = a;
+    if (hi >= 0) {
+      for (let it = 0; it < 10; it++) {
+        const a = (lo + hi) / 2;
+        if (clear(dir * a) >= 0) hi = a; else lo = a;
+      }
+      out.a = dir * hi; out.ok = true;
+      return out;
     }
-    at(hi);
+    // golden-section search around the best of the samples
+    const g = 0.381966;
+    let x0 = Math.max(0, best - KNEE_TURN_MAX / 12), x3 = Math.min(KNEE_TURN_MAX, best + KNEE_TURN_MAX / 12);
+    let x1 = x0 + g * (x3 - x0), x2 = x3 - g * (x3 - x0);
+    let c1 = clear(dir * x1), c2 = clear(dir * x2);
+    for (let it = 0; it < 12; it++) {
+      if (c1 > c2) { x3 = x2; x2 = x1; c2 = c1; x1 = x0 + g * (x3 - x0); c1 = clear(dir * x1); }
+      else { x0 = x1; x1 = x2; c1 = c2; x2 = x3 - g * (x3 - x0); c2 = clear(dir * x2); }
+    }
+    out.a = dir * (x1 + x2) / 2; out.ok = false;
+    return out;
   }
 
   tieIn(out) {
@@ -670,6 +795,7 @@ export class ClimberModel {
   // pose: see ClimberController.updateRender
   update(pose, dt) {
     const S = this.S;
+    this._dt = dt;
     const [X, Y, Z, Xc, Yc, Zc, tmp, tmp2, pole, mid, end, raise] = this._v;
     // pelvis
     Y.copy(pose.pelvisUp).normalize();
@@ -704,12 +830,12 @@ export class ClimberModel {
       const rl = raise.length() || 1;
       const lift = clamp(raise.dot(Yc) / rl, 0, 1);
       sp.addScaledVector(Yc, 0.034 * S * lift).addScaledVector(Xc, -side * 0.018 * S * lift);
-      const below = clamp((sp.y - h.p.y) / 0.4, -1, 1);
-      pole.copy(Xc).multiplyScalar(side * (0.8 - 0.35 * Math.max(0, below)))
-        .addScaledVector(Yc, -0.6 + 0.9 * Math.max(0, below))
-        .addScaledVector(Zc, 0.5 + 0.3 * Math.max(0, below));
-      if (pose.elbowPole) pole.copy(pose.elbowPole).x *= side;
-      twoBone(sp, h.p, this.upperArm, this.foreArm, pole, this.elbows[i], this.handEnds[i]);
+      if (pose.elbowPole) {
+        // a set pose (standing, sitting) says which way its elbows point
+        pole.copy(pose.elbowPole).x *= side;
+        twoBone(sp, h.p, this.upperArm, this.foreArm, pole, this.elbows[i], this.handEnds[i]);
+        this._bend[2 + i].live = false;
+      } else this.placeArm(i, sp, h.p, Xc, Yc, Zc, pose.wallZ, this.elbows[i], this.handEnds[i]);
       const dir = tmp.subVectors(this.handEnds[i], this.elbows[i]).normalize();
       this.wrists[i].copy(this.elbows[i]).addScaledVector(dir, this.wristAt);
       this.arms[i].update(sp, this.elbows[i], this.wrists[i], Zc);
@@ -743,6 +869,7 @@ export class ClimberModel {
         // a set pose (standing, sitting) places its own ankles
         pole.copy(pose.kneePole).x *= side;
         twoBone(hp, f.ankle, this.thigh, this.shin, pole, this.knees[i], this.ankles[i]);
+        this._bend[i].live = false;
         F.subVectors(f.toe, this.ankles[i]);
         if (F.lengthSq() < 1e-6) F.set(0, -0.3, -1);
         F.normalize();
