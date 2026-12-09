@@ -487,7 +487,7 @@ function onClimbEvent(type, d) {
       audio.reject();
       const msg = {
         reach: 'Out of reach from here.', high: 'Feet stay below your hands.', step: 'Too high a step from here.',
-        occupied: 'That hold is taken.', cross: 'Too crossed up.', nohand: 'Keep one hand on.',
+        occupied: 'That hold is taken.', cross: 'Too crossed up.', nohand: 'Keep one hand on.', low: 'Too low for a hand from here.',
       }[d.reason];
       if (msg) ui.toast(msg, 1800);
       break;
@@ -583,7 +583,7 @@ function onTap(sx, sy) {
   const cands = above ? ['LH', 'RH'] : ['LF', 'RF'];
   const limb = cands.sort((a, b) => C.eff[a].p.distanceTo(new THREE.Vector3(h.x, h.y, h.z)) - C.eff[b].p.distanceTo(new THREE.Vector3(h.x, h.y, h.z)))[0];
   const r = C.check(limb, id);
-  C.reject(limb, id, ['occupied', 'cross', 'high', 'step'].includes(r.reason) ? r.reason : 'reach');
+  C.reject(limb, id, ['occupied', 'cross', 'high', 'step', 'low'].includes(r.reason) ? r.reason : 'reach');
 }
 
 canvas.addEventListener('pointerdown', (e) => {

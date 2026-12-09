@@ -3,7 +3,7 @@
 // route ships with a known-good sequence ("beta").
 
 import { mulberry32 } from '../core/util.js';
-import { makeDims, contactsFor, solvePose, tryMove, gripRate, otherHand } from './body.js';
+import { makeDims, contactsFor, settlePose, tryMove, gripRate, otherHand } from './body.js';
 
 const SIZES = {
   jug: [0.17, 0.22], top: [0.24, 0.27], edge: [0.14, 0.18], crimp: [0.1, 0.13],
@@ -49,7 +49,7 @@ export function generateRoute(def, wall, avoid = []) {
   assign.RF = add(makeHold(wall, center(0.4) + 0.2, 0.36, 'foot', rnd, { startFoot: true }));
   const start = { ...assign };
   let poses = dimsList.map((d) =>
-    solvePose(d, wall, contactsFor(d, assign, holds), { x: center(0.9), y: 0.9, th: 0 }));
+    settlePose(d, wall, contactsFor(d, assign, holds), { x: center(0.9), y: 0.9, th: 0 }));
   if (!poses.every((p) => p.ok)) throw new Error(`${def.id}: start not feasible`);
 
   let topId = null;
@@ -188,7 +188,7 @@ export function generateRoute(def, wall, avoid = []) {
 export function simulateGrip(route, wall, scale = 1.0, pump = 1) {
   const dims = makeDims(scale);
   const assign = { ...route.start };
-  let pose = solvePose(dims, wall, contactsFor(dims, assign, route.holds), { x: route.holds[route.start.LF].x, y: 0.9, th: 0 });
+  let pose = settlePose(dims, wall, contactsFor(dims, assign, route.holds), { x: route.holds[route.start.LF].x, y: 0.9, th: 0 });
   let grip = 1, t = 0, minGrip = 1, rests = 0, chalks = 0;
   for (const [limb, hid] of route.beta) {
     const from = route.holds[assign[limb]];

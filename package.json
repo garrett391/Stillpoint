@@ -10,7 +10,8 @@
     "stamp": "node tools/stamp.mjs",
     "watch": "esbuild src/main.js --bundle --format=iife --sourcemap --target=es2020 --outfile=game.js --watch",
     "serve": "esbuild --servedir=. --serve=8080",
-    "preview": "esbuild tools/preview/turnaround.js --bundle --format=iife --outfile=tools/preview/turnaround.bundle.js",
+    "preview": "esbuild tools/preview/turnaround.js --bundle --format=iife --outfile=tools/preview/turnaround.bundle.js && esbuild tools/preview/motion.js --bundle --format=iife --outfile=tools/preview/motion.bundle.js",
+    "check": "node tools/check-routes.mjs",
     "music": "node tools/playlist.mjs"
   },
   "dependencies": {

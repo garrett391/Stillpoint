@@ -81,6 +81,8 @@ npm run serve      # serves the folder at http://localhost:8080
 npm run routes     # regenerates and validates the routes after editing routes-def.js
 npm run music      # rebuilds music/playlist.json after adding or removing songs
 npm run preview    # bundles the character turnaround (open tools/preview/turnaround.html, ?look=a..d, ?pose=climb)
+npm run check      # replays every route's known sequence for both climbers; fails if any move is refused
+                   # (tools/preview/motion.html replays climbs and measures knee and elbow swing)
 ```
 
 Commit the rebuilt `game.js` and `index.html` along with your changes. GitHub Pages serves them directly. The build tags the links to `style.css` and `game.js` with a hash of their contents (`style.css?v=…`). Without the tag, a phone can pair a new page with an old cached stylesheet and draw the HUD wrong.

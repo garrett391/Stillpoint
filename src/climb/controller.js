@@ -2,7 +2,7 @@
 // settling toward its pose, limb motion arcs, grip, chalk, slips.
 import * as THREE from 'three';
 import {
-  LIMBS, isHand, sideOf, otherHand, contactPoint, tryMove, solvePose, contactsFor, gripRate,
+  LIMBS, isHand, sideOf, otherHand, contactPoint, tryMove, settlePose, contactsFor, gripRate,
 } from './body.js';
 import { clamp, easeInOut, damp } from '../core/util.js';
 
@@ -39,7 +39,7 @@ export class ClimberController {
   reset(assign = this.startAssign) {
     this.assign = { ...assign };
     const lf = this.holds[assign.LF] || this.holds[assign.LH];
-    const sol = solvePose(this.dims, this.wall, contactsFor(this.dims, this.assign, this.holds), { x: lf.x + 0.2, y: lf.y + 0.55, th: 0 });
+    const sol = settlePose(this.dims, this.wall, contactsFor(this.dims, this.assign, this.holds), { x: lf.x + 0.2, y: lf.y + 0.55, th: 0 });
     this.target = sol;
     this.aim = { x: sol.x, y: sol.y, th: sol.th };
     this.shift = null;
@@ -150,11 +150,18 @@ export class ClimberController {
       if (dist < near) { near = dist; nk = k; ox = p.x - r.x; oy = p.y - r.y; oz = p.z - r.z; }
     }
     if (near >= need) return;
-    // away from the hip or shoulder across the wall, or, passing right over
-    // it, downward
+    // away from the hip or shoulder across the wall. Passing right over it
+    // there is no such way, so it goes round to one side of its own path: a
+    // foot under its hip, a hand outside its shoulder.
     const flat = Math.hypot(ox, oy), want = Math.sqrt(Math.max(0, need * need - oz * oz));
     let dx = ox / flat, dy = oy / flat, by = want - flat;
-    if (!(flat > 0.04 * d.scale)) { dx = 0; dy = -1; by = want + oy; }
+    if (!(flat > 0.04 * d.scale)) {
+      const tx = a.to.x - a.from.x, ty = a.to.y - a.from.y, tl = Math.hypot(tx, ty) || 1;
+      // square to the path, on the side that faces down (feet) or out (hands)
+      dx = -ty / tl; dy = tx / tl;
+      if ((hand ? dx * side : -dy) < 0) { dx = -dx; dy = -dy; }
+      by = want;
+    }
     a.detour = new THREE.Vector3(dx * by, dy * by, 0);
     a.peak = clamp(nk, 0.2, 0.8);
   }
@@ -252,7 +259,7 @@ export class ClimberController {
     const rest = { ...r.assign };
     delete rest[limb];
     const from = this.aim;
-    const sh = solvePose(this.dims, this.wall, contactsFor(this.dims, rest, this.holds), { x: from.x, y: from.y, th: from.th }, { iters: 90 });
+    const sh = settlePose(this.dims, this.wall, contactsFor(this.dims, rest, this.holds), { x: from.x, y: from.y, th: from.th }, { iters: 90 });
     this.shift = { from: { x: from.x, y: from.y, th: from.th }, mid: sh.viol < 0.06 ? sh : r.pose, limb };
     e.anim = {
       kind: 'move', t: 0, delay: hand ? 0.26 : 0.2, dur: (hand ? 0.44 : 0.36) + dist * (hand ? 0.5 : 0.42),
@@ -267,7 +274,7 @@ export class ClimberController {
 
   forceMove(limb, holdId) {
     const next = { ...this.assign, [limb]: holdId };
-    const pose = solvePose(this.dims, this.wall, contactsFor(this.dims, next, this.holds), this.target);
+    const pose = settlePose(this.dims, this.wall, contactsFor(this.dims, next, this.holds), this.target);
     this.startMove(limb, holdId, { ok: true, assign: next, pose });
   }
 
@@ -280,7 +287,11 @@ export class ClimberController {
     const reachable = reason === 'reach' || reason === 'high' || reason === 'step';
     if (!reachable) { this.on('reject', { limb, hold: holdId, reason }); return; }
     e.attached = false;
-    e.anim = { kind: 'reject', t: 0, delay: 0.05, dur: 0.75, from, to: from.clone().lerp(to, 0.45), toN: e.n.clone(), lift: 0.08, hold: this.assign[limb] };
+    // a short way toward it and back: far enough to read as a try, and never
+    // so far that the arm or leg folds up past its own shoulder or hip
+    const gap = from.distanceTo(to), most = (isHand(limb) ? 0.26 : 0.18) * this.dims.scale;
+    const part = from.clone().lerp(to, gap > 1e-6 ? Math.min(0.45, most / gap) : 0);
+    e.anim = { kind: 'reject', t: 0, delay: 0.05, dur: 0.75, from, to: part, toN: e.n.clone(), lift: 0.08, hold: this.assign[limb] };
     this.focus.copy(to);
     this.on('reject', { limb, hold: holdId, reason });
   }
@@ -344,7 +355,7 @@ export class ClimberController {
     const snap = this.history.length ? this.history[idx] : { assign: this.startAssign };
     this.history.length = idx;
     this.assign = { ...snap.assign };
-    this.target = solvePose(this.dims, this.wall, contactsFor(this.dims, this.assign, this.holds), { x: this.body.x, y: this.body.y, th: 0 });
+    this.target = settlePose(this.dims, this.wall, contactsFor(this.dims, this.assign, this.holds), { x: this.body.x, y: this.body.y, th: 0 });
     this.mode = 'recover';
     this.shift = null;
     this.fallT = 0;

@@ -10,12 +10,12 @@ import { clamp } from '../core/util.js';
 
 export const LOOKS = {
   a: {
-    scale: 1.0, skin: '#d8b196', top: '#6d7050', topStyle: 'tank', bottom: '#47484b', bottomStyle: 'crop',
+    scale: 1.0, skin: '#dfbfa8', top: '#6d7050', topStyle: 'tank', bottom: '#47484b', bottomStyle: 'crop',
     hair: '#4a3427', hairStyle: 'pony', limb: 1.0, shoulders: 1.0, hips: 1.0, waist: 1.0, chest: 1.0,
     voice: 'f',
   },
   b: {
-    scale: 1.06, skin: '#d2aa8c', top: '#c8bca4', topStyle: 'tee', bottom: '#676648', bottomStyle: 'shorts',
+    scale: 1.06, skin: '#dab89f', top: '#c8bca4', topStyle: 'tee', bottom: '#676648', bottomStyle: 'shorts',
     hair: '#3b2a20', hairStyle: 'short', limb: 1.1, shoulders: 1.09, hips: 0.93, waist: 1.08, chest: 0.3,
     voice: 'm',
   },
@@ -30,8 +30,8 @@ export const LOOKS = {
   },
 };
 
-const WEB = '#5f5a54', WEB_TRIM = '#9c8667', BAG = '#b3b095', BAG_RIM = '#d8d1c0', BUCKLE = '#8c8d8c';
-const SHOE = '#3d3c3b', SHOE_RAND = '#a8804f', SHOE_STRAP = '#2a2929';
+const WEB = '#5f5a54', WEB_TRIM = '#9c8667', BAG = '#aaa688', BAG_RIM = '#ddd8c8', BUCKLE = '#8c8d8c';
+const SHOE = '#3d3c3b', SHOE_RAND = '#a8804f', SHOE_STRAP = '#b89263';
 
 // ---------------------------------------------------------------- materials
 // One material for skin + cloth. `garment` is GLSL returning a signed distance
@@ -60,23 +60,7 @@ const GARMENTS = {
   // along a limb: cloth from the root down to the hem
   limb: 'return (uHem - g.x) * uLen;',
 };
-const FACE = `
-  // the quietest indication of a face: brow shadow, closed eye line, mouth
-  float sq(float v) { return v * v; }
-  float faceMarks(vec3 p) {
-    if (p.z > -0.02) return 0.0;
-    float ax = abs(p.x);
-    // a closed lid: a shallow downward arc
-    float ex = (ax - 0.031) / 0.0105;
-    float eye = smoothstep(1.0, 0.75, abs(ex)) * (1.0 - smoothstep(0.0009, 0.0019, abs(p.y - 0.1065 + ex * ex * 0.0022)));
-    float bx = (ax - 0.032) / 0.0145;
-    float brow = smoothstep(1.0, 0.6, abs(bx)) * (1.0 - smoothstep(0.0012, 0.0028, abs(p.y - 0.1262 + bx * bx * 0.002 - (0.032 - ax) * 0.06)));
-    float mx = p.x / 0.0135;
-    float mouth = smoothstep(1.0, 0.6, abs(mx)) * (1.0 - smoothstep(0.0006, 0.0016, abs(p.y - 0.0478)));
-    return eye * 0.5 + brow * 0.0 + mouth * 0.24;
-  }`;
-
-function bodyMaterial(kind, { skin, cloth = '#888888', scale = 1, hem = 0, len = 1, face = false, clothNormal = true } = {}) {
+function bodyMaterial(kind, { skin, cloth = '#888888', scale = 1, hem = 0, len = 1, clothNormal = true } = {}) {
   const mat = new THREE.MeshPhysicalMaterial({
     color: '#ffffff', roughness: 0.6, metalness: 0,
     sheen: 0.35, sheenRoughness: 0.7, sheenColor: new THREE.Color('#fff1e4'),
@@ -100,7 +84,6 @@ function bodyMaterial(kind, { skin, cloth = '#888888', scale = 1, hem = 0, len =
         uniform vec3 uSkin; uniform vec3 uCloth; uniform float uScale; uniform float uHem; uniform float uLen;
         varying vec3 vLocalPos; varying vec2 vGarment;
         float garment(vec3 p, vec2 g) { ${GARMENTS[kind]} }
-        ${face ? FACE : ''}
         float gMask;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -110,7 +93,6 @@ function bodyMaterial(kind, { skin, cloth = '#888888', scale = 1, hem = 0, len =
           gMask = smoothstep(-aa, aa, gd);
           float hemLine = (1.0 - smoothstep(0.0015, 0.0045, abs(gd - 0.005))) * gMask;
           diffuseColor.rgb = mix(uSkin, uCloth * (1.0 - 0.14 * hemLine), gMask);
-          ${face ? 'diffuseColor.rgb *= 1.0 - 0.62 * faceMarks(lp);' : ''}
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.58, 0.9, gMask);')
       .replace('#include <normal_fragment_maps>', kind === 'skin' ? '#include <normal_fragment_maps>' : `
@@ -120,7 +102,7 @@ function bodyMaterial(kind, { skin, cloth = '#888888', scale = 1, hem = 0, len =
             normal = normalize(mix(nrm0, normal, gMask)); }
         #endif`);
   };
-  mat.customProgramCacheKey = () => `body:${kind}:${face ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `body:${kind}`;
   return mat;
 }
 
@@ -155,20 +137,24 @@ const FOOT_LIFT_MAX = 0.8;
 // How far a knee or elbow may turn about its limb's line to clear the wall: a
 // little past square to the side.
 const KNEE_TURN_MAX = 1.75;
+// Which way an elbow points when its arm reaches straight into the wall: out
+// to its side and down.
+const ELBOW_OUT = 0.8, ELBOW_UP = -0.6;
 // How fast a knee or elbow may swing round its limb, in metres a second. When
 // the way it should point changes faster than the limb moves, it swings
 // across at this speed rather than jumping there in one frame.
 const BEND_SPEED = 3;
-// How many times faster a joint swings while it is inside the wall: a knee
-// forced round to its other side, with the wall too close for it to pass in
-// front, gets through quickly.
+// How many times faster a knee swings while it is inside the wall, so that
+// it is out again quickly.
 const BEND_HURRY = 2.5;
 // How far, in radians, where a joint should point may move in one frame and
 // still be followed at once; more than that is a jump, and spread out.
 const BEND_JUMP = 0.2;
-// How far apart, in radians, a joint's two ways round the wall may be for it
-// to change from one to the other at once.
-const BEND_SWAP = 0.3;
+// How far into the wall, in metres, an elbow weighs the same as pointing a
+// quarter turn from where it would; how much better another place must be,
+// in the same measure, before it leaves the one it is in; and how fast it
+// swings, as a share of BEND_SPEED.
+const ELBOW_SINK = 0.04, ELBOW_STAY = 0.15, ELBOW_SPEED = 0.55;
 const _fs = new THREE.Vector3();
 
 export class ClimberModel {
@@ -224,11 +210,11 @@ export class ClimberModel {
       const a = pelvisSt[k], b = pelvisSt[k + 1], f = clamp((y * S - a.y) / (b.y - a.y), 0, 1);
       return { y: y * S, rx: a.rx + (b.rx - a.rx) * f + pad * S, rz: a.rz + (b.rz - a.rz) * f + pad * S, cz: a.cz + (b.cz - a.cz) * f };
     };
-    const beltSt = [0.036, 0.04, 0.0455, 0.0465, 0.066, 0.0855, 0.0865, 0.092, 0.096].map((y) => beltAt(y));
+    const beltSt = [0.026, 0.03, 0.0375, 0.0385, 0.066, 0.0955, 0.0965, 0.104, 0.108].map((y) => beltAt(y));
     for (const i of [0, 8]) { beltSt[i].rx -= 0.005 * S; beltSt[i].rz -= 0.005 * S; }
     mk(loft(beltSt, {
       segs: 32, capTop: false, capBottom: false, exponent: 2.25,
-      color: (x, y) => (y < 0.046 * S || y > 0.086 * S ? WEB_TRIM : WEB),
+      color: (x, y) => (y < 0.038 * S || y > 0.096 * S ? WEB_TRIM : WEB),
     }), vcol(0.92), this.pelvisG);
     const front = beltAt(0.066);
     // buckle, belay loop, gear loops
@@ -316,7 +302,7 @@ export class ClimberModel {
     this.shoulderLocal = [new THREE.Vector3(-0.161 * S * sk, 0.343 * S, 0.006 * S), new THREE.Vector3(0.161 * S * sk, 0.343 * S, 0.006 * S)];
     // deltoids: rounded caps that follow the upper arm
     const sleeveMat = bodyMaterial('cloth', { skin, cloth: L.top, scale: S });
-    const capR = (tee ? 0.0515 : 0.0465) * S * ls;
+    const capR = (tee ? 0.0495 : 0.0465) * S * ls;
     this.shoulderCaps = [0, 1].map(() => mk(new THREE.SphereGeometry(capR, 20, 14), tee ? sleeveMat : skinMat));
     // neck
     mk(loft(scaleStations([
@@ -364,7 +350,7 @@ export class ClimberModel {
       }
       return [x, y, z];
     };
-    mk(loft(headSt, { segs: 72, shape: faceShape, exponent: 2.08 }), bodyMaterial('skin', { skin, scale: S, face: true }), this.headG);
+    mk(loft(headSt, { segs: 72, shape: faceShape, exponent: 2.08 }), skinMat, this.headG);
     for (const sx of [-1, 1]) {
       const eg = new THREE.SphereGeometry(0.019 * S, 12, 10);
       eg.scale(0.42, 1.3, 0.85);
@@ -395,8 +381,8 @@ export class ClimberModel {
     const hairMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide });
     const pony = L.hairStyle === 'pony';
     mk(hairCap(headSt, S, pony
-      ? { front: 0.174, side: 0.116, back: 0.034, thick: 0.0065, tousle: 0.001, sweep: 1 }
-      : { front: 0.178, side: 0.132, back: 0.05, thick: 0.014, tousle: 0.011, sweep: 0 }, L.hair), hairMat, this.headG);
+      ? { front: 0.174, side: 0.112, back: 0.034, thick: 0.013, tousle: 0.003, sweep: 1, fringe: 0.03 }
+      : { front: 0.176, side: 0.13, back: 0.05, thick: 0.018, tousle: 0.015, sweep: 0, fringe: 0.01 }, L.hair), hairMat, this.headG);
     this.pony = null;
     if (pony) {
       const tie = mk(new THREE.TorusGeometry(0.017 * S, 0.0055 * S, 6, 12), flat('#2f2d2b', 0.8), this.headG);
@@ -404,7 +390,7 @@ export class ClimberModel {
       tie.rotation.x = 0.9;
       const ponyTube = new BendTube({
         radial: 10, rows: 18, color: (u) => shadeHex(L.hair, 0.92 + 0.1 * Math.sin(u * 9)),
-        profile: curve([[0, 0.02 * S], [0.22, 0.031 * S], [0.6, 0.027 * S], [0.9, 0.014 * S], [1, 0.003 * S]]),
+        profile: curve([[0, 0.022 * S], [0.22, 0.039 * S], [0.6, 0.034 * S], [0.9, 0.018 * S], [1, 0.004 * S]]),
         flat: 0.72, round: 0.05,
       });
       this.ponyMesh = mk(ponyTube.geometry, hairMat);
@@ -468,12 +454,17 @@ export class ClimberModel {
       return t;
     });
     this.legLoops = [0, 1].map(() => {
-      const g = new THREE.TorusGeometry((th(0.26) + 0.0062) * S * lsq, 0.003 * S, 6, 28);
-      g.scale(1, 1, 5.5); // a band of webbing rather than a cord
-      return mk(g, webMat);
+      // a band of webbing with trimmed edges, clear of the cloth under it
+      const r = (th(0.26) + (crop ? 0.006 : 0.0098) + 0.0045) * S * lsq, h = 0.019 * S, lip = 0.006 * S;
+      const g = new THREE.LatheGeometry([[r - lip, -h], [r, -h * 0.8], [r, -h * 0.55], [r, h * 0.55], [r, h * 0.8], [r - lip, h]].map(([x, y]) => new THREE.Vector2(x, y)), 28);
+      const c = [], cc = new THREE.Color(), y = g.attributes.position;
+      for (let k = 0; k < y.count; k++) { cc.set(Math.abs(y.getY(k)) > h * 0.6 ? WEB_TRIM : WEB); c.push(cc.r, cc.g, cc.b); }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+      g.rotateX(Math.PI / 2);
+      return mk(g, vcol(0.92));
     });
     this.risers = [0, 1].map(() => {
-      const g = new THREE.CylinderGeometry(0.004 * S, 0.004 * S, 1, 5);
+      const g = new THREE.CylinderGeometry(0.0055 * S, 0.0055 * S, 1, 6);
       g.translate(0, 0.5, 0);
       return mk(g, webMat);
     });
@@ -505,7 +496,7 @@ export class ClimberModel {
     this._kneeV = Array.from({ length: 2 }, () => new THREE.Vector3());
     // knees then elbows: where each one points off its limb's line, and which
     // way round it last turned to clear the wall
-    this._bend = Array.from({ length: 4 }, () => ({ dir: new THREE.Vector3(), goal: new THREE.Vector3(), axis: new THREE.Vector3(), root: new THREE.Vector3(), way: 1, sweep: 0, live: false }));
+    this._bend = Array.from({ length: 4 }, () => ({ dir: new THREE.Vector3(), goal: new THREE.Vector3(), axis: new THREE.Vector3(), root: new THREE.Vector3(), way: 1, live: false }));
     this._bendV = Array.from({ length: 6 }, () => new THREE.Vector3());
     this._turns = [{ a: 0, ok: false }, { a: 0, ok: false }];
     this._dt = 0;
@@ -606,45 +597,53 @@ export class ClimberModel {
 
   // Knees bend forward, toward the wall (-Z is the front of the body), and open
   // a little outward. When that would push the knee into the wall, the knee
-  // turns about the line from hip to ankle (see bend): a low foot's knee
-  // opens out to the side, the way a climber frogs, and a high foot's knee
-  // rises over the foot, the way a climber steps high. `wallZ(x, y)` is the
+  // turns about the line from hip to ankle (see bend), always to the same
+  // side of that line as seen from behind: a low foot's knee opens out to
+  // the side, the way a climber frogs; a high foot's knee rises over the
+  // foot, the way a climber steps high; and the knee of a foot stepped across
+  // under the body drops below it. Those run into each other as the foot
+  // moves, so the knee never has a side to change to. `wallZ(x, y)` is the
   // wall surface depth; without it there is nothing to clear. `commit` keeps
   // where the knee ended up for the next frame; a trial placement doesn't.
   placeKnee(hip, ankle, side, X, Y, Z, wallZ, knee, end, commit) {
     const [pole, pull] = this._kneeV;
     pole.copy(X).multiplyScalar(side * 0.55).addScaledVector(Z, -1).addScaledVector(Y, 0.2);
-    const high = clamp(((ankle.x - hip.x) * Y.x + (ankle.y - hip.y) * Y.y + (ankle.z - hip.z) * Y.z) / (0.25 * this.S) + 1, 0, 1);
-    pull.copy(X).multiplyScalar(side * (1 - high)).addScaledVector(Y, high);
+    pull.subVectors(ankle, hip);
+    pull.crossVectors(Z, pull).multiplyScalar(side);
     this.bend(side < 0 ? 0 : 1, hip, ankle, this.thigh, this.shin, pole, pull, wallZ, 0.085 * this.S, knee, end, commit, false);
   }
 
-  // Elbows point out and down, and back off the wall; a hand below the
-  // shoulder lifts its elbow out behind it. They keep off the wall as knees do.
+  // Elbows point out to the side and down. Which way that is depends on
+  // where the hand is, and it has to change smoothly as the hand moves: with
+  // a fixed direction to point along, there is always one reach where that
+  // direction lies along the arm, and an elbow passing it spins round. So the
+  // direction is set for an arm reaching straight into the wall and carried
+  // from there to where the arm really points, the short way round. That
+  // leaves only one reach with no answer, a hand straight behind its
+  // shoulder, where a hand on the wall never is. Elbows keep off the wall as
+  // knees do.
   placeArm(i, sp, hand, Xc, Yc, Zc, wallZ, elbow, end) {
     const side = i === 0 ? -1 : 1;
     const [pole, pull] = this._kneeV;
-    const below = Math.max(0, clamp((sp.y - hand.y) / 0.4, -1, 1));
-    pole.copy(Xc).multiplyScalar(side * (0.8 - 0.35 * below)).addScaledVector(Yc, -0.6 + 0.9 * below).addScaledVector(Zc, 0.5 + 0.3 * below);
-    pull.copy(Xc).multiplyScalar(side * 0.5).sub(Yc);
-    this.bend(2 + i, sp, hand, this.upperArm, this.foreArm, pole, pull, wallZ, 0.06 * this.S, elbow, end, true, true);
+    pole.subVectors(hand, sp).normalize();
+    // the arm's line: out to its side, up, and back off the wall
+    const ax = pole.dot(Xc) * side, ay = pole.dot(Yc), az = pole.dot(Zc);
+    const k = (ELBOW_OUT * ax + ELBOW_UP * ay) / Math.max(1 - az, 0.05);
+    pole.copy(Xc).multiplyScalar(side * (ELBOW_OUT - k * ax)).addScaledVector(Yc, ELBOW_UP - k * ay).addScaledVector(Zc, k * (1 - az));
+    pull.copy(Xc).multiplyScalar(side).addScaledVector(Zc, 0.5);
+    this.bend(2 + i, sp, hand, this.upperArm, this.foreArm, pole, pull, wallZ, 0.05 * this.S, elbow, end, true, true);
   }
 
   // Places the middle joint of a limb, a knee or an elbow (`j`: knees 0 and 1,
   // elbows 2 and 3), between `root` and `target`. It points the way `pole`
   // says. If that puts it into the wall it turns about the root to target
-  // line, the one way it can move without moving either end, only as far as
-  // it takes to clear: toward `pull`, or, if it was already turned the other
-  // way, on that way until the two are close, so it never has to cross the
-  // wall to change sides. If it can't clear either way it stays where it
-  // clears most.
+  // line, the one way it can move without moving either end, and always to
+  // the side `pull` lies on, so it has no other side to flip to. A knee
+  // turns as far as it takes to clear, or as far as clears most; an elbow
+  // (`wrap`) balances the turn against the wall (see below).
   //
   // A joint can't jump. When where it should point changes faster than the
-  // limb moves (a hand passing the one reach where "out and down" lies along
-  // the arm, or a knee forced round to its other side) it swings there at
-  // BEND_SPEED. Knees swing through the front, the only way a knee goes;
-  // elbows (`wrap`) go round whichever way misses the wall, and otherwise
-  // keep going the way they set off.
+  // limb moves it swings there at BEND_SPEED, the short way round.
   bend(j, root, target, a, b, pole, pull, wallZ, minClear, mid, end, commit, wrap) {
     const st = this._bend[j];
     const [axis, front, turn, centre, prev, aim] = this._bendV;
@@ -670,48 +669,71 @@ export class ClimberModel {
     turn.crossVectors(axis, front);
     const at = (ang) => mid.copy(centre).addScaledVector(front, r * Math.cos(ang)).addScaledVector(turn, r * Math.sin(ang));
     const clear = (ang) => { at(ang); return mid.z - wallZ(mid.x, mid.y) - minClear; };
-    let goal = 0, way = st.way, sweep = 0;
-    if (wallZ) {
+    let goal = 0, way = st.way;
+    const angleOf = (v) => {
+      prev.copy(v).addScaledVector(axis, -v.dot(axis));
+      return prev.lengthSq() > 1e-6 ? Math.atan2(prev.dot(turn), prev.dot(front)) : NaN;
+    };
+    const was = fresh ? NaN : angleOf(st.goal);
+    if (wallZ && wrap) {
+      // An elbow only ever clears the wall on its outer side: the other way
+      // round would tuck it in between the chest and the wall. On that side
+      // it weighs how far it is turned from where it would point against how
+      // far that leaves it in the wall, and settles where the two balance,
+      // so grazing the wall turns it a little and not all the way clear. It
+      // gets there by sliding from where it settled last frame, and leaves
+      // for a better place elsewhere only when that is better by a good deal.
       const p = turn.dot(pull);
-      const want = Math.abs(p) > 0.15 * pull.length() ? Math.sign(p) : way;
-      // off the wall it may as well face the way it would turn
-      if (clear(0) >= 0) way = want;
-      else {
-        const up = this.clearTurn(clear, 1, this._turns[0]), down = this.clearTurn(clear, -1, this._turns[1]);
-        if (fresh || (want !== way && up.ok && down.ok && up.a - down.a < BEND_SWAP)) way = want;
-        if (!(way > 0 ? up : down).ok && (way > 0 ? down : up).ok) way = -way;
-        goal = (way > 0 ? up : down).a;
+      if (fresh || Math.abs(p) > 0.3 * pull.length()) way = Math.sign(p) || 1;
+      const cost = (ang) => {
+        const c = Math.min(0, clear(way * ang)) / ELBOW_SINK;
+        return 1 - Math.cos(ang) + c * c;
+      };
+      const out = this._turns[0];
+      const settle = (a0, c0) => {
+        let h = 0.15;
+        for (let it = 0; it < 9; it++) {
+          const au = Math.min(KNEE_TURN_MAX, a0 + h), ad = Math.max(0, a0 - h);
+          const cu = au > a0 ? cost(au) : Infinity, cd = ad < a0 ? cost(ad) : Infinity;
+          if (cu < c0 && cu <= cd) { a0 = au; c0 = cu; } else if (cd < c0) { a0 = ad; c0 = cd; } else h *= 0.5;
+        }
+        out.a = a0; out.c = c0;
+      };
+      let best = 0, bestC = cost(0);
+      if (bestC > 0) {
+        for (let k = 1; k <= 8; k++) {
+          const a = (KNEE_TURN_MAX * k) / 8, c = cost(a);
+          if (c < bestC) { bestC = c; best = a; }
+        }
+        settle(best, bestC);
+        best = out.a; bestC = out.c;
       }
+      goal = best;
+      if (was === was && way === st.way) {
+        const from = clamp(way * was, 0, KNEE_TURN_MAX);
+        settle(from, cost(from));
+        if (out.c - bestC < ELBOW_STAY) goal = out.a;
+      }
+      goal *= way;
+    } else if (wallZ) {
+      // a knee turns the one way it is pulled (see placeKnee), as far as it
+      // takes to clear, or as far as clears most
+      const p = turn.dot(pull);
+      if (Math.abs(p) > 0.05 * pull.length()) way = Math.sign(p);
+      if (clear(0) < 0) goal = this.clearTurn(clear, way, this._turns[0]).a;
     }
     const goalAt = goal;
     if (!fresh) {
       // the joint keeps up with where it should be as that moves, and only a
       // jump in it is spread out
-      const angleOf = (v) => {
-        prev.copy(v).addScaledVector(axis, -v.dot(axis));
-        return prev.lengthSq() > 1e-6 ? Math.atan2(prev.dot(turn), prev.dot(front)) : NaN;
-      };
       const wrapped = (d) => (wrap ? d - Math.round(d / (2 * Math.PI)) * 2 * Math.PI : d);
-      const from = angleOf(st.dir), was = angleOf(st.goal);
+      const from = angleOf(st.dir);
       if (from === from) {
         const moved = was === was ? Math.abs(wrapped(goal - was)) : Infinity;
-        // a knee that has to cross in front of itself to reach its other side
-        // hurries through the wall
-        const hurry = wallZ && clear(from) < -minClear ? BEND_HURRY : 1;
-        const step = (hurry * BEND_SPEED * this._dt) / Math.max(r, 0.05) + (moved < BEND_JUMP ? moved : 0);
-        let d = wrapped(goal - from);
-        if (wrap && Math.abs(d) > step) {
-          // round the way that misses the wall, or if both do, the way it
-          // set off
-          let other = d - Math.sign(d) * 2 * Math.PI;
-          if (st.sweep && Math.sign(d) !== st.sweep) [d, other] = [other, d];
-          if (wallZ) {
-            const keep = this.pathClear(clear, from, d), alt = this.pathClear(clear, from, other);
-            if (keep < 0 && alt > keep + 0.01) d = other;
-          }
-          sweep = Math.sign(d);
-        }
-        goal = from + clamp(d, -step, step);
+        // a knee caught inside the wall hurries out of it
+        const hurry = wallZ && !wrap && clear(from) < -minClear ? BEND_HURRY : 1;
+        const step = (hurry * (wrap ? ELBOW_SPEED : 1) * BEND_SPEED * this._dt) / Math.max(r, 0.05) + (moved < BEND_JUMP ? moved : 0);
+        goal = from + clamp(wrapped(goal - from), -step, step);
       }
     }
     at(goal);
@@ -722,16 +744,8 @@ export class ClimberModel {
       st.dir.subVectors(mid, centre).divideScalar(r);
       st.root.copy(root);
       st.way = way;
-      st.sweep = sweep;
       st.live = true;
     }
-  }
-
-  // The least clearance on the way from turn `from` through `d` more.
-  pathClear(clear, from, d) {
-    let least = Infinity;
-    for (let k = 1; k <= 8; k++) least = Math.min(least, clear(from + (d * k) / 8));
-    return least;
   }
 
   // The least turn one way (`dir` 1 or -1) that clears the wall, found to a
@@ -993,6 +1007,8 @@ function hairCap(headSt, S, o, hex) {
       // hairline: high over the forehead, dipping at the temples, low at the nape
       let hl = fr > 0 ? o.side + (o.front - o.side) * Math.pow(fr, 1.5) : o.side + (o.back - o.side) * Math.pow(-fr, 1.1);
       if (fr > 0) hl -= 0.012 * Math.exp(-(((side - 0.72) / 0.16) ** 2));
+      // a fringe swept across the forehead from a side parting
+      if (fr > 0 && o.fringe) hl -= o.fringe * Math.pow(fr, 0.7) * (0.25 + 0.75 * clamp(0.5 + Math.cos(phi) * 1.4, 0, 1));
       hl *= S;
       const y = crown - (crown - hl) * down;
       const p = prof(y);

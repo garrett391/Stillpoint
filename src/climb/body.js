@@ -34,10 +34,10 @@ export function makeDims(scale = 1) {
     // the foot, so the hips have to rock up over it first.
     stepMax: 0.2 * s,
     // how far a foot may sit across toward the other side, past its own hip:
-    // at hip height about to the other hip, and further the lower it is, the
-    // way a leg steps through under the body. Further across, the leg would
-    // have to lie flat across the front of the other hip.
-    crossMax: 0.25 * s,
+    // at hip height hardly at all, and further the lower it is, the way a
+    // leg steps through under the body. Further across, the leg would have
+    // to fold up across the front of the hips.
+    crossMax: 0.05 * s,
     crossSlope: 0.5,
     hipZ: 0.23,
     shoulderZ: 0.3,
@@ -84,6 +84,40 @@ export function ankleFromToe(dims, toe, n, side = 0) {
   };
 }
 
+// How the body holds itself, most particular first: how strongly the torso
+// keeps to its lean (`kTh`), how much of the way toward its hands it leans
+// (`lean`) and how far at most (`leanMax`, radians), how strongly a hand
+// left below its shoulder holds the body down (`kLow`), and how strongly the
+// hips keep from sitting outside a foot (`kIn`). The first keeps the
+// body nearly upright and below its hands, the way a climber stands on a
+// wall. A stance that can't be held that way is tried more loosely, and the
+// last is loose enough for anything the limbs can reach (see settlePose).
+export const POSTURES = [
+  { kTh: 6, lean: 0.5, leanMax: 0.35, kLow: 12, kIn: 12 },
+  { kTh: 2, lean: 0.6, leanMax: 0.45, kLow: 4, kIn: 4 },
+  { kTh: 0.5, lean: 0.7, leanMax: 0.55, kLow: 0, kIn: 0 },
+];
+// How far above the hips a hold must be for a hand to be put on it, in metres
+// at scale 1.
+const HAND_OVER_HIPS = 0.12;
+// How far below its shoulder a hand may sit before it starts to hold the
+// body down, in metres at scale 1.
+const LOW_HAND = 0.1;
+
+// The pose for a stance, held as well as it can be. The loose posture says
+// whether the stance can be held at all; if it can, the first of the more
+// particular ones that still reaches everything is the pose.
+export function settlePose(dims, wall, contacts, init, opts = {}) {
+  const last = POSTURES.length - 1;
+  const loose = solvePose(dims, wall, contacts, init, { ...opts, posture: POSTURES[last] });
+  if (!loose.ok) return loose;
+  for (let i = 0; i < last; i++) {
+    const pose = solvePose(dims, wall, contacts, init, { ...opts, posture: POSTURES[i] });
+    if (pose.ok) return pose;
+  }
+  return loose;
+}
+
 // contacts: [{ limb, p:{x,y,z} }] where p is the grip point (hands) or ankle
 // target (feet). Returns pose + feasibility: `viol` is the worst miss,
 // `reachViol` how far a limb is out of reach (or folded too tight),
@@ -93,7 +127,8 @@ export function solvePose(dims, wall, contacts, init, opts = {}) {
   // Weight lives on the feet: legs want to be nearly straight and arms long,
   // so the body stands up on its footholds and hangs from its hands rather
   // than crouching between them.
-  const G = 1.0, KH = 500, kArm = 1.5, kLeg = 3.6, kTh = 0.5, kX = 1.6;
+  const G = 1.0, KH = 500, kArm = 1.5, kLeg = 3.6, kX = 1.6;
+  const { kTh, lean, leanMax, kLow, kIn } = opts.posture || POSTURES[0];
   const armRest = dims.armMax * 0.95;
   const legRest = dims.legMax * 0.88;
   let cxw = 0, cx = 0, hxs = 0, hys = 0, hn = 0;
@@ -120,6 +155,8 @@ export function solvePose(dims, wall, contacts, init, opts = {}) {
         if (d > dims.armMax) e += KH * (d - dims.armMax) ** 2;
         if (d < dims.armMin) e += KH * (dims.armMin - d) ** 2;
         if (d < armRest) e += kArm * (armRest - d) ** 2;
+        // a hand well below its shoulder draws the body down toward it
+        if (kLow && ry - p.y > LOW_HAND * dims.scale) e += kLow * (ry - p.y - LOW_HAND * dims.scale) ** 2;
       } else {
         const rx = px + c * side * dims.hh + s * dims.hipDrop;
         const ry = py + s * side * dims.hh - c * dims.hipDrop;
@@ -132,14 +169,17 @@ export function solvePose(dims, wall, contacts, init, opts = {}) {
         const rise = p.y - ry;
         if (rise > dims.stepMax) e += KH * (rise - dims.stepMax) ** 2;
         // likewise a foot far across draws the hips over toward it
-        const over = -side * (p.x - rx) - dims.crossMax - dims.crossSlope * Math.max(0, -rise);
+        const across = -side * (p.x - rx);
+        const over = across - dims.crossMax - dims.crossSlope * Math.max(0, -rise);
         if (over > 0) e += KH * over * over;
+        // and short of that, the hips would sooner sit over a foot than outside it
+        if (kIn && across > 0) e += kIn * across * across;
       }
     }
     let thPref = 0;
     if (hn) {
       const dx = hxs / hn - px, dy = hys / hn - py;
-      thPref = Math.max(-0.55, Math.min(0.55, Math.atan2(-dx, Math.max(0.2, dy)) * 0.7));
+      thPref = Math.max(-leanMax, Math.min(leanMax, Math.atan2(-dx, Math.max(0.2, dy)) * lean));
     }
     e += kTh * (th - thPref) ** 2;
     e += kX * (px - cx) ** 2;
@@ -227,20 +267,28 @@ export function tryMove(dims, wall, holds, assign, limb, holdId, init) {
   // crossing limits
   const px = (l) => (next[l] != null ? holds[next[l]].x : null);
   if (px('LH') != null && px('RH') != null && px('LH') - px('RH') > 0.32) return { ok: false, reason: 'cross' };
-  if (px('LF') != null && px('RF') != null && px('LF') - px('RF') > 0.26) return { ok: false, reason: 'cross' };
+  if (px('LF') != null && px('RF') != null && px('LF') - px('RF') > 0.1) return { ok: false, reason: 'cross' };
   // feet must stay below the hands
   if (!isHand(limb)) {
     const hy = Math.min(...['LH', 'RH'].filter((l) => next[l] != null).map((l) => holds[next[l]].y));
     if (hold.y > hy - 0.35) return { ok: false, reason: 'high' };
   }
   const contacts = contactsFor(dims, next, holds);
-  let pose = solvePose(dims, wall, contacts, init);
+  let pose = settlePose(dims, wall, contacts, init);
   if (!pose.ok) {
     // retry from a neutral start in case we got stuck in a poor basin
     const hs = contacts.filter((k) => isHand(k.limb));
     const mx = hs.reduce((a, k) => a + k.p.x, 0) / Math.max(1, hs.length);
     const my = hs.reduce((a, k) => a + k.p.y, 0) / Math.max(1, hs.length);
-    const alt = solvePose(dims, wall, contacts, { x: mx, y: my - 0.9 * dims.scale, th: 0 });
+    const alt = settlePose(dims, wall, contacts, { x: mx, y: my - 0.9 * dims.scale, th: 0 });
+    if (alt.viol < pose.viol) pose = alt;
+  }
+  if (!pose.ok) {
+    // and once more the loose way from the start: from where the body would
+    // hang loosely in the stance it is leaving
+    const loose = { posture: POSTURES[POSTURES.length - 1] };
+    const from = solvePose(dims, wall, contactsFor(dims, assign, holds), init, loose);
+    const alt = solvePose(dims, wall, contacts, from, loose);
     if (alt.viol < pose.viol) pose = alt;
   }
   if (!pose.ok) {
@@ -248,11 +296,13 @@ export function tryMove(dims, wall, holds, assign, limb, holdId, init) {
     // far off to the other side
     let reason = 'reach';
     if (!isHand(limb) && Math.max(pose.stepViol, pose.crossViol) >= 0.018 &&
-      solvePose({ ...dims, stepMax: Infinity, crossMax: Infinity }, wall, contacts, init).ok) {
+      settlePose({ ...dims, stepMax: Infinity, crossMax: Infinity }, wall, contacts, init).ok) {
       reason = pose.crossViol > pose.stepViol ? 'cross' : 'step';
     }
     return { ok: false, reason, pose };
   }
+  // a hand goes on a hold above the hips, not down beside them
+  if (isHand(limb) && hold.y < pose.y + HAND_OVER_HIPS * dims.scale) return { ok: false, reason: 'low', pose };
   return { ok: true, pose, assign: next };
 }
 
