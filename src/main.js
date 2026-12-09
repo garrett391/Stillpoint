@@ -841,12 +841,12 @@ function frame() {
     if (C.grip > 0.8) G.lowWarned = false;
   }
 
-  pipeline.render();
-  if (firstFrame) { firstFrame = false; ui.loaded(); }
-
-  // adaptive resolution
+  // adaptive resolution. A one-off stall (the first frame after loading,
+  // a shader compiling) isn't the frame rate, so it counts as 100 ms at most.
+  // Resizing the canvas wipes it, so this comes before the frame is drawn:
+  // after, the blank canvas would reach the screen as a white flash.
   frames++;
-  frameAvg += (rawDt * 1000 - frameAvg) * 0.05;
+  frameAvg += (Math.min(rawDt * 1000, 100) - frameAvg) * 0.05;
   prAdjustT += rawDt;
   if (prAdjustT > 2.5 && frames > 90) {
     prAdjustT = 0;
@@ -855,6 +855,9 @@ function frame() {
       else if (pipeline.quality === 'high' && frameAvg > 34) pipeline.setQuality('low');
     }
   }
+
+  pipeline.render();
+  if (firstFrame) { firstFrame = false; ui.loaded(); }
 }
 
 // ------------------------------------------------------------------ boot
