@@ -33,12 +33,13 @@ const canvas = document.getElementById('scene');
 const isMobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 560;
 const ui = new UI({
   begin: () => { audio.init(); applyAudioSettings(); audio.ui(); toMenu(); },
-  pick: (id) => { audio.init(); audio.ui(); loadRoute(id); },
+  // the route you're already on, picked from the routes over it: back to it as it was
+  pick: (id) => { audio.init(); audio.ui(); if (G.picking && id === G.def?.id) backToClimb(); else loadRoute(id); },
   pause: () => pause(),
   resume: () => resume(),
   restart: () => { audio.ui(); loadRoute(G.def.id); },
-  routes: () => { audio.ui(); toMenu(); },
-  home: () => { audio.ui(); toTitle(); },
+  routes: () => { audio.ui(); openRoutes(); },
+  home: () => { audio.ui(); if (G.picking) backToClimb(); else toTitle(); },
   next: () => { const n = nextRoute(G.def.id); audio.ui(); if (n) loadRoute(n.id); else toMenu(); },
   chalk: () => doChalk(),
   look: (l) => { store.data.look = l; store.save(); ui.setSettings(store.data); audio.ui(); if (G.def) loadRoute(G.def.id, { preview: false, keepState: true }); },
@@ -282,6 +283,7 @@ const G = {
   state: 'boot', def: null, data: null, wall: null, E: null, C: null, model: null, modelLook: null,
   timer: 0, selected: null, hover: null, previewT: 0, doneT: 0, strand: null, strand2: null, ticks: null, tutStep: 0,
   pods: false, podsPending: false,
+  picking: false, // the routes are open over a climb that's still going
 };
 const camState = {
   pos: new THREE.Vector3(0, 2.5, 9), look: new THREE.Vector3(0, 2, 0), zoom: 1,
@@ -297,7 +299,7 @@ function ensureModel(look) {
   return G.model;
 }
 
-function loadRoute(id, { preview = true, keepState = false } = {}) {
+function loadRoute(id, { preview = true, keepState = false, hist = true } = {}) {
   const def = routeById(id) || ROUTES[0];
   const data = ROUTE_DATA.routes[def.id];
   const E = showEnv(def.loc);
@@ -337,7 +339,10 @@ function loadRoute(id, { preview = true, keepState = false } = {}) {
   store.data.last = def.id;
   store.save();
   if (keepState && (G.state === 'menu' || G.state === 'title')) return;
-  mark('climb');
+  // a new climber from the routes over a climb: that climb starts again from the ground
+  if (keepState && G.picking) { G.prevState = 'climb'; return; }
+  G.picking = false;
+  if (hist) mark('climb');
   ui.show(null);
   ui.hud(true);
   // back on the wall with the buds in: the music carries on
@@ -355,6 +360,7 @@ function startClimb() {
 
 function toMenu() {
   holdMusic();
+  G.picking = false;
   G.state = 'menu';
   ui.buildRouteList(store.data.best);
   ui.hud(false);
@@ -362,8 +368,39 @@ function toMenu() {
   mark('routes');
 }
 
+// A climb that's still going (perhaps paused), not finished or left.
+function climbLive() {
+  const s = G.state === 'paused' ? G.prevState : G.state;
+  return !!G.C && (s === 'climb' || s === 'preview');
+}
+// The routes from a climb that's still going (the route name in the corner,
+// or Routes in the pause menu) open over it. The climb waits as it is, the
+// songs carry on, and back, or the same route again, returns to it. Picking
+// another route starts that one. Otherwise it's the routes page itself.
+function openRoutes() {
+  if (G.picking) return;
+  if (!climbLive()) { toMenu(); return; }
+  if (G.state !== 'paused') G.prevState = G.state;
+  G.state = 'paused';
+  G.picking = true;
+  ui.buildRouteList(store.data.best, G.def.id);
+  ui.hud(false);
+  ui.show('menu', { over: true });
+  mark('pick');
+}
+function backToClimb() {
+  if (!G.picking) return;
+  G.picking = false;
+  G.state = G.prevState === 'preview' ? 'preview' : 'climb';
+  ui.show(null);
+  ui.hud(true);
+  mark('climb');
+  showPods();
+}
+
 function toTitle() {
   holdMusic();
+  G.picking = false;
   G.state = 'title';
   ui.hud(false);
   ui.show('title');
@@ -372,12 +409,13 @@ function toTitle() {
 
 // ------------------------------------------------------------------ places
 // Three places, one inside the next: the start page, the routes, and a climb
-// (its pause and finish panels included). Each is a step in the browser's
-// history, so the phone's back button or an edge swipe walks back out
-// (climb, routes, start, then away), and a reload stays where you were.
+// (its pause and finish panels included), and a fourth inside a climb: the
+// routes open over it. Each is a step in the browser's history, so the
+// phone's back button or an edge swipe walks back out (routes over the climb,
+// climb, routes, start, then away), and a reload stays where you were.
 // The buttons move through the same history, so the two never disagree.
-const DEPTH = { title: 0, routes: 1, climb: 2 };
-const placeOf = (state) => (state === 'menu' ? 'routes' : state === 'title' || state === 'boot' ? 'title' : 'climb');
+const DEPTH = { title: 0, routes: 1, climb: 2, pick: 3 };
+const placeOf = (state) => (state === 'menu' ? 'routes' : G.picking ? 'pick' : state === 'title' || state === 'boot' ? 'title' : 'climb');
 const histAt = () => history.state || { place: 'title' };
 function mark(place) {
   try {
@@ -400,6 +438,8 @@ window.addEventListener('popstate', () => {
   audio.ui();
   if (want === 'title') toTitle();
   else if (want === 'routes') toMenu();
+  else if (want === 'pick') { if (climbLive()) openRoutes(); else loadRoute(store.data.last); }
+  else if (G.picking) backToClimb(); // back from the routes over a climb
   else loadRoute(store.data.last); // forward again: start that climb afresh
 });
 
@@ -411,6 +451,7 @@ function pause() {
   ui.show('pause');
 }
 function resume() {
+  if (G.picking) { backToClimb(); audio.ui(); return; }
   if (G.state !== 'paused') return;
   G.state = G.prevState || 'climb';
   ui.show(null);
@@ -827,6 +868,10 @@ function boot() {
   } else if (at === 'climb') { // reloaded mid-climb: that route again, from the ground
     G.state = 'boot';
     loadRoute(store.data.last || '1-1');
+  } else if (at === 'pick') { // reloaded with the routes over a climb: the same, the climb from the ground
+    G.state = 'boot';
+    loadRoute(store.data.last || '1-1', { preview: false, hist: false });
+    openRoutes();
   } else if (at === 'routes') {
     G.state = 'title';
     loadRoute(store.data.last || '1-1', { keepState: true });

@@ -26,6 +26,7 @@ export class UI {
     this.vista = new Vista($('title'));
     $('beginBtn').addEventListener('click', () => handlers.begin());
     $('pauseBtn').addEventListener('click', () => handlers.pause());
+    $('routePill').addEventListener('click', () => handlers.routes());
     $('podsBtn').addEventListener('click', () => handlers.pods());
     $('npPrev').addEventListener('click', () => handlers.song(-1));
     $('npNext').addEventListener('click', () => handlers.song(1));
@@ -123,9 +124,21 @@ export class UI {
     box.classList.add('pan');
   }
 
-  show(name) {
+  // over: the routes are open over a climb that's still going, so back
+  // returns to it, and the route you're on is marked and in view
+  show(name, { over = false } = {}) {
     this.closeSheet(true);
-    if (name === 'menu') requestAnimationFrame(() => this.listFade());
+    if (name === 'menu') {
+      $('homeBtn').setAttribute('aria-label', over ? 'Back to your climb' : 'Back to the start');
+      const l = $('routeList'), now = over && l.querySelector('.route.now');
+      requestAnimationFrame(() => {
+        if (now) {
+          const r = now.getBoundingClientRect(), b = l.getBoundingClientRect();
+          l.scrollTop += r.top - b.top - (l.clientHeight - r.height) / 2;
+        }
+        this.listFade();
+      });
+    }
     for (const s of this.screens) if (s !== 'title') $(s).classList.toggle('hidden', s !== name);
     const t = $('title');
     if (name === 'title') {
@@ -156,7 +169,7 @@ export class UI {
   loaded() { $('loading').classList.add('gone'); }
   fatal(msg) { const l = $('loading'); l.classList.add('error'); l.innerHTML = `<span>${msg}</span>`; }
 
-  buildRouteList(best) {
+  buildRouteList(best, current = null) {
     const list = $('routeList');
     list.innerHTML = '';
     for (const loc of LOCATIONS) {
@@ -166,7 +179,8 @@ export class UI {
       list.appendChild(head);
       for (const r of ROUTES.filter((x) => x.loc === loc.id)) {
         const b = document.createElement('button');
-        b.className = 'route';
+        b.className = r.id === current ? 'route now' : 'route';
+        if (r.id === current) b.setAttribute('aria-current', 'true');
         const color = loc.dot || PALETTE[r.color];
         const t = best[r.id];
         b.innerHTML = `<i class="dot" style="background:${color}"></i><span class="id">${r.id}</span><span>${r.name}</span><span class="grade"><span class="lvl">${gradeLevel(r.grade)}</span><span class="yds">${r.grade}</span></span><span class="best ${t ? 'done' : ''}">${t ? formatTime(t) : ''}</span>`;

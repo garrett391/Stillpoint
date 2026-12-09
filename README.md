@@ -25,13 +25,14 @@ On iPhone, **Share → Add to Home Screen** runs it full screen.
 - If your grip runs out, the rope catches you and you go back a couple of moves. Nothing is counted against you.
 - **Finish** by matching both hands on the taped top hold. Tapping the top hold when one hand is already on it matches.
 - **Drag** to look around. **Pinch** or **scroll** to zoom. `Esc` pauses, `R` restarts and `M` puts the earbuds in or out.
-- Pause (top right) to start again or go back to the routes, and the routes have a way back to the start. Your phone's back gesture (or `Esc` outside a climb) steps back the same way: climb, routes, start.
+- **Tap the route name** (top left), or Routes in the pause menu, to see the other routes. They open over your climb, which waits just as you left it: back (or that same route) returns you to it, and another route starts that one.
+- Pause (top right) to start again. After you finish a climb, Routes takes you to the routes page, which has a way back to the start. Your phone's back gesture (or `Esc`) steps back out the same way: routes over the climb, climb, routes, start.
 
 At the bottom of the routes page, **How to climb** has these tips and **Settings** has the switches: your climber, Sound, Game music (the game's own background music; the earbuds songs play either way) and Hints (the thin rings around the holds you can reach). How to climb is in the pause menu too, and its **Show me the tips again** button brings back the tips from your first climb.
 
 ### Earbuds and your own music
 
-If there are songs in `music/`, an earbuds button appears at the top of a climb (or press `M`). The climber reaches up and puts the earbuds in; the world goes quiet and muffled and your songs play. A small player below the buttons skips back, pauses and skips ahead, and your phone's lock screen and earbud buttons work too. Tap the earbuds button again to take them out. The music pauses on the routes page and picks up where it left off on the next climb.
+If there are songs in `music/`, an earbuds button appears at the top of a climb (or press `M`). The climber reaches up and puts the earbuds in; the world goes quiet and muffled and your songs play. A small player below the buttons skips back, pauses and skips ahead, and your phone's lock screen and earbud buttons work too. Tap the earbuds button again to take them out. The songs keep playing while you're paused or looking at the routes mid-climb. They pause once you leave the climb and pick up where they left off on the next one.
 
 To add songs:
 
