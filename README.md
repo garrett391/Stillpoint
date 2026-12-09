@@ -27,7 +27,7 @@ On iPhone, **Share → Add to Home Screen** runs it full screen.
 - **Drag** to look around. **Pinch** or **scroll** to zoom. `Esc` pauses, `R` restarts and `M` puts the earbuds in or out.
 - Pause (top right) to start again or go back to the routes, and the routes have a way back to the start. Your phone's back gesture (or `Esc` outside a climb) steps back the same way: climb, routes, start.
 
-Reach hints (thin rings around the holds you can reach) can be turned off in the menu.
+Reach hints (thin rings around the holds you can reach) can be turned off with the Hints switch in the menu. The Game music switch is the game's own background music; it doesn't affect the earbuds songs.
 
 ### Earbuds and your own music
 

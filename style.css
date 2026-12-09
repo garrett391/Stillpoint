@@ -255,6 +255,10 @@ h1 { font-weight: 300; font-size: clamp(34px, 7vw, 64px); letter-spacing: 0.32em
   #figure { width: 112px; height: 112px; }
   .route { grid-template-columns: 14px 30px 1fr auto auto; gap: 8px; font-size: 14px; }
 }
+@media (max-width: 389px) {
+  .toggles { column-gap: 10px; }
+  .toggles label { gap: 6px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .screen, .vista *, .vista .birds path { animation: none; }
   .vista .birds { display: none; }
