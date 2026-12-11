@@ -164,7 +164,14 @@ export class UI {
     $('npPlay').classList.toggle('paused', !playing);
     $('npPlay').setAttribute('aria-label', playing ? 'Pause the music' : 'Play the music');
   }
-  loaded() { $('loading').classList.add('gone'); }
+  // lift the loading cover, once the type has arrived (or soon, if it's slow)
+  // so the start page doesn't change its lettering as it appears
+  loaded() {
+    const l = $('loading'), go = () => { if (!l.classList.contains('error')) l.classList.add('gone'); };
+    const f = document.fonts;
+    if (!f || f.status === 'loaded') go();
+    else Promise.race([f.ready, new Promise((r) => setTimeout(r, 800))]).then(go);
+  }
   fatal(msg) { const l = $('loading'); l.classList.add('error'); l.innerHTML = `<span>${msg}</span>`; }
   // the graphics were taken back by the system: a tap starts again
   lost(onTap) {
