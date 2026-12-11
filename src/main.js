@@ -15,7 +15,7 @@ import { ChalkFX, Strand, Rings } from './render/fx.js';
 import { SoundScape } from './audio/audio.js';
 import { MusicPlayer } from './audio/player.js';
 import { UI } from './ui/ui.js';
-import { clamp, easeInOut } from './core/util.js';
+import { clamp, easeInOut, isTouchDevice } from './core/util.js';
 
 // ------------------------------------------------------------------ storage
 const KEY = 'stillpoint.v2';
@@ -30,7 +30,7 @@ if (params.get('look')) store.data.look = params.get('look') === 'b' ? 'b' : 'a'
 
 // ------------------------------------------------------------------ renderer
 const canvas = document.getElementById('scene');
-const isMobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 560;
+const isMobile = isTouchDevice() || Math.min(innerWidth, innerHeight) < 560;
 const ui = new UI({
   begin: () => { audio.init(); applyAudioSettings(); audio.ui(); toMenu(); },
   // the route you're already on, picked from the routes over it: back to it as it was
@@ -59,10 +59,29 @@ try {
   ui.fatal('Stillpoint needs WebGL, which isn’t available in this browser.');
   throw e;
 }
+// Sharpness is capped twice: by pixel ratio, and by the pixels drawn in all.
+// A big tablet screen at full ratio is more than its graphics memory allows
+// for, and the browser drops the page when it runs out.
+const PIXEL_BUDGET = isMobile ? 3.2e6 : 6e6;
 const maxPR = Math.min(window.devicePixelRatio || 1, 2);
-let pixelRatio = isMobile ? Math.min(maxPR, 1.75) : maxPR;
-renderer.setPixelRatio(pixelRatio);
+let pixelRatio = isMobile ? Math.min(maxPR, 1.75) : maxPR; // lowered further if frames run slow
+function applyPixelRatio() {
+  const fit = Math.sqrt(PIXEL_BUDGET / (innerWidth * innerHeight));
+  renderer.setPixelRatio(Math.max(Math.min(1, pixelRatio), Math.min(pixelRatio, fit)));
+}
+applyPixelRatio();
 renderer.setSize(innerWidth, innerHeight, false);
+
+// The system can take the graphics memory back (most often on a tablet, when
+// you switch apps or lock the screen). The scene can't be drawn until it's
+// returned, and then it's simplest to start again where you were.
+let contextLost = false;
+canvas.addEventListener('webglcontextlost', () => {
+  contextLost = true;
+  // if it isn't given back soon, offer to start again
+  setTimeout(() => { if (contextLost) ui.lost(() => location.reload()); }, 1500);
+});
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 9000);
@@ -688,6 +707,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('resize', onResize);
 function onResize() {
+  applyPixelRatio();
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -867,7 +887,7 @@ function frame() {
   if (prAdjustT > 2.5 && frames > 90) {
     prAdjustT = 0;
     if (frameAvg > 26 && !params.get('q')) {
-      if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight, false); pipeline.resize(); }
+      if (renderer.getPixelRatio() > 1) { pixelRatio = Math.max(1, renderer.getPixelRatio() - 0.25); applyPixelRatio(); renderer.setSize(innerWidth, innerHeight, false); pipeline.resize(); }
       else if (pipeline.quality === 'high' && frameAvg > 34) pipeline.setQuality('low');
     }
   }

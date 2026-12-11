@@ -45,13 +45,15 @@ export class UI {
     for (const i of document.querySelectorAll('input[data-opt]')) {
       i.addEventListener('change', () => handlers.setting(i.dataset.opt, i.checked));
     }
-    // cards over a screen: how to climb, settings
+    // cards over a screen: how to climb, settings, about
     this.sheet = null;
     $('howBtn').addEventListener('click', () => this.openSheet('how'));
     $('pauseHowBtn').addEventListener('click', () => this.openSheet('how'));
     $('setBtn').addEventListener('click', () => this.openSheet('set'));
     $('pauseSetBtn').addEventListener('click', () => this.openSheet('set'));
     $('tipsAgainBtn').addEventListener('click', () => { handlers.tipsAgain(); this.showTips(); });
+    $('aboutBtn').addEventListener('click', () => this.openSheet('about'));
+    for (const b of document.querySelectorAll('[data-about]')) b.addEventListener('click', () => this.openSheet('about'));
     for (const sh of document.querySelectorAll('.sheet')) {
       sh.addEventListener('click', (e) => { if (e.target === sh || e.target.closest('[data-close]')) this.closeSheet(); });
     }
@@ -164,6 +166,14 @@ export class UI {
   }
   loaded() { $('loading').classList.add('gone'); }
   fatal(msg) { const l = $('loading'); l.classList.add('error'); l.innerHTML = `<span>${msg}</span>`; }
+  // the graphics were taken back by the system: a tap starts again
+  lost(onTap) {
+    const l = $('loading');
+    l.classList.remove('gone');
+    l.classList.add('error');
+    l.innerHTML = '<span>Your device needed its graphics memory back.<br>Tap to carry on.</span>';
+    l.addEventListener('click', onTap, { once: true });
+  }
 
   buildRouteList(best, current = null) {
     const list = $('routeList');

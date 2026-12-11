@@ -9,9 +9,18 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="description" content="Stillpoint — a quiet climbing game about presence." />
   <title>Stillpoint</title>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Stillpoint" />
+  <meta property="og:description" content="A quiet climbing game about presence. Tap a hold, feel the weight settle, solve the route one hold at a time." />
+  <meta property="og:url" content="https://garrett391.github.io/Stillpoint/" />
+  <meta property="og:image" content="https://garrett391.github.io/Stillpoint/og.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <meta name="claude:search" content="Stillpoint is a calm 3D rock climbing game for phone and desktop. You tap holds to move one hand or foot at a time up routes in a sunlit indoor climbing gym and on a granite slab above a lake. Soft architectural lighting, muted earth tones and colourful holds, with a quiet synthesised soundscape." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8e3db'/%3E%3Cpath d='M6 23 L13 13 L16.5 17.5 L19.5 14 L26 23' fill='none' stroke='%233b3834' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=d54a158b" />
+  <link rel="stylesheet" href="style.css?v=5a324337" />
 </head>
 <body>
   <div id="app">
@@ -63,6 +72,7 @@
       <div class="title-bottom">
         <button id="beginBtn" class="pill">Begin</button>
         <p class="fine">Sound on, if you can. Headphones are nice.</p>
+        <button id="aboutBtn" class="fine about-link">About &amp; credits</button>
       </div>
     </section>
 
@@ -156,9 +166,40 @@
               <li>Q and E move the hands, A and D the feet. Space is chalk, M the earbuds, R starts again and Esc pauses.</li>
             </ul>
           </div>
+          <p class="about-more"><button class="text-btn" data-about>About Stillpoint &amp; credits</button></p>
         </div>
         <footer class="sheet-foot">
           <button id="tipsAgainBtn" class="pill ghost">Show me the tips again</button>
+          <button class="pill" data-close>Done</button>
+        </footer>
+      </div>
+    </section>
+
+    <!-- About and credits (from the start page, or the foot of How to climb) -->
+    <section id="aboutSheet" class="screen sheet hidden" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+      <div class="panel glass sheet-panel" tabindex="-1">
+        <header class="panel-head">
+          <h2 id="aboutTitle">About</h2>
+          <button class="close-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7 17 17M17 7 7 17" /></svg></button>
+        </header>
+        <div class="sheet-body tips">
+          <p>Stillpoint is a quiet climbing game about presence. Tap a hold, feel the weight settle, and solve the route one hold at a time.</p>
+          <h3>Made by</h3>
+          <p>garrett391</p>
+          <h3>How it was made</h3>
+          <ul>
+            <li>The code was written with Claude, an AI assistant by Anthropic.</li>
+            <li>The earbuds songs were made with Google Gemini for this game.</li>
+            <li>Almost everything else you see and hear is generated in code as you play: the climbers, the gym, the granite slab, the canyon, the holds, the chalk, the room tone and the background music.</li>
+          </ul>
+          <h3>Credits</h3>
+          <ul>
+            <li><a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT licence).</li>
+            <li>The <a href="https://rsms.me/inter/" target="_blank" rel="noopener">Inter</a> typeface by Rasmus Andersson (SIL Open Font License).</li>
+            <li>Climbers' voices from <a href="https://freesound.org" target="_blank" rel="noopener">Freesound</a>, all CC0, with thanks to <a href="https://freesound.org/people/Reitanna/" target="_blank" rel="noopener">Reitanna</a>, <a href="https://freesound.org/people/Sadiquecat/" target="_blank" rel="noopener">Sadiquecat</a> and <a href="https://freesound.org/people/salemaudio/" target="_blank" rel="noopener">salemaudio</a>.</li>
+          </ul>
+        </div>
+        <footer class="sheet-foot">
           <button class="pill" data-close>Done</button>
         </footer>
       </div>
@@ -190,6 +231,6 @@
     <div id="loading"><span>STILLPOINT</span></div>
     <noscript>Stillpoint needs JavaScript and WebGL.</noscript>
   </div>
-  <script src="game.js?v=f7a44cc2"></script>
+  <script src="game.js?v=f294306b"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // Outdoor: a granite slab above a lake, conifers, layered ridges fading into
 // morning haze. Everything is generated; nothing is loaded.
 import * as THREE from 'three';
-import { makeNoise2D, fbm, mulberry32, clamp } from '../core/util.js';
+import { makeNoise2D, fbm, mulberry32, clamp, isTouchDevice } from '../core/util.js';
 import { canvasTexture, gritNormal } from './textures.js';
 
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -255,7 +255,7 @@ export function buildCrag(wall) {
   };
   const trnd = mulberry32(71);
   const far = [];
-  const farCount = matchMedia('(pointer: coarse)').matches ? 900 : 1400;
+  const farCount = isTouchDevice() ? 900 : 1400;
   for (let k = 0; k < 6000 && far.length < farCount; k++) {
     const x = -1100 + trnd() * 1500, z = -1150 + trnd() * 1250;
     if (Math.hypot(x - 6, z + 2) < 60) continue;

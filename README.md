@@ -89,6 +89,7 @@ Commit the rebuilt `game.js` and `index.html` along with your changes. GitHub Pa
 
 ```
 index.html, style.css, game.js, fonts/, audio/, music/   the deployed game
+og.jpg, apple-touch-icon.png   link-preview picture and home-screen icon
 src/main.js            renderer, state, input, camera
 src/climb/body.js      the body model: reach, settling pose, grip
 src/climb/controller.js  limb motion, chalk, slips, reach hints

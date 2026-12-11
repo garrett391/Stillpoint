@@ -3,11 +3,11 @@
 // standing out of the haze below, and the rose band of the evening sky
 // opposite the sun. Everything is generated; nothing is loaded.
 import * as THREE from 'three';
-import { makeNoise2D, fbm, mulberry32, clamp } from '../core/util.js';
+import { makeNoise2D, fbm, mulberry32, clamp, isTouchDevice } from '../core/util.js';
 import { canvasTexture, gritNormal } from './textures.js';
 
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const coarse = () => matchMedia('(pointer: coarse)').matches;
+const coarse = isTouchDevice;
 
 // the sandstone's beds, from pale cream to deep rust
 const SAND = ['#c39a7d', '#cda888', '#b88a6f', '#d3b597', '#bf9377', '#ad7c64', '#c9a183'].map((h) => new THREE.Color(h));

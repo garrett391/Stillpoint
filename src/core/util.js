@@ -9,6 +9,15 @@ export const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 // Frame-rate independent exponential smoothing factor.
 export const damp = (dt, tau) => 1 - Math.exp(-dt / Math.max(1e-4, tau));
 
+// A phone or tablet. An iPad with a keyboard or trackpad attached reports a
+// fine pointer and a Mac's name, but still has a touch screen (real Macs don't)
+// and a tablet's graphics memory.
+export function isTouchDevice() {
+  if (typeof window === 'undefined') return false;
+  if (matchMedia('(pointer: coarse)').matches) return true;
+  return navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || navigator.userAgent);
+}
+
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return function () {
