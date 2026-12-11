@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { makeNoise2D, fbm, mulberry32, clamp, isTouchDevice } from '../core/util.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTexture, gritNormal, normalFromHeight } from './textures.js';
-import { juniper, sprigTexture, sageTexture, sandDetail, foliageCards, barkNormal } from './foliage.js';
+import { juniper, sprigTexture, sageTexture, sandDetail, foliageCards, barkNormal, windTime } from './foliage.js';
 
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const coarse = isTouchDevice;
@@ -368,7 +368,7 @@ export function buildCanyon(wall) {
       im.castShadow = true; im.receiveShadow = true;
       group.add(im);
     });
-    group.add(foliageCards(sprigTexture(), cards));
+    group.add(foliageCards(sprigTexture(), cards, { sway: { amp: 0.16, freq: 1.1, bend: 1.5 } }));
   }
   const sage = [];
   for (let k = 0; k < 400 && sage.length < 70; k++) {
@@ -397,7 +397,7 @@ export function buildCanyon(wall) {
         });
       }
     }
-    group.add(foliageCards(sageTexture(), cards, { roughness: 0.75 }));
+    group.add(foliageCards(sageTexture(), cards, { roughness: 0.75, sway: { amp: 0.2, freq: 1.6, bend: 1.4 } }));
   }
   // scrub on the basin floor, too far away to be more than dots
   const far = [];
@@ -517,6 +517,7 @@ export function buildCanyon(wall) {
   }
 
   function update(dt, t) {
+    windTime.value = t;
     for (const cl of clouds) {
       cl.a += cl.sp * dt * 0.02;
       cl.s.position.x = Math.cos(cl.a) * 2600;

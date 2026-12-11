@@ -464,8 +464,9 @@ function mergeTubes(list) {
 
 // Many foliage cards (sprigs, sage leaves) in one draw: each { p, out, size, color },
 // the card's base at p, leaning along `out`.
-export function foliageCards(texture, list, { roughness = 0.85 } = {}) {
+export function foliageCards(texture, list, { roughness = 0.85, sway = null } = {}) {
   const mat = new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.45, side: THREE.DoubleSide, roughness, metalness: 0 });
+  if (sway) addSway(mat, sway);
   const im = new THREE.InstancedMesh(leafGeometry(), mat, list.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), s = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0), axis = new THREE.Vector3();
@@ -483,4 +484,34 @@ export function foliageCards(texture, list, { roughness = 0.85 } = {}) {
   im.receiveShadow = true;
   im.userData.noAO = true;
   return im;
+}
+
+// ------------------------------------------------------------------ wind
+// One clock for every outdoor plant; the place's update() sets it each frame.
+export const windTime = { value: 0 };
+
+// Bends a material's geometry in the wind: nothing at its base (local y = 0),
+// more toward the top. Neighbouring plants move nearly together, and slow gusts
+// roll across the place. `amp` is in the geometry's own units.
+export function addSway(material, { amp = 0.1, freq = 1.3, bend = 2 } = {}) {
+  const f = (x) => x.toFixed(3);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindT = windTime;
+    shader.vertexShader = 'uniform float uWindT;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      {
+        vec3 root = vec3(0.0);
+        #ifdef USE_INSTANCING
+          root = instanceMatrix[3].xyz;
+        #endif
+        root = (modelMatrix * vec4(root, 1.0)).xyz;
+        float w = pow(clamp(position.y, 0.0, 1.5), ${f(bend)});
+        float ph = root.x * 0.35 + root.z * 0.27;
+        float gust = 0.55 + 0.45 * sin(uWindT * 0.31 - root.x * 0.045 + root.z * 0.02);
+        float s = sin(uWindT * ${f(freq)} + ph) * 0.7 + sin(uWindT * ${f(freq * 2.3)} + ph * 1.7) * 0.3;
+        transformed.x += s * gust * w * ${f(amp)};
+        transformed.z += cos(uWindT * ${f(freq * 0.8)} + ph) * gust * w * ${f(amp * 0.45)};
+      }`);
+  };
+  material.customProgramCacheKey = () => `sway:${amp}:${freq}:${bend}`;
+  return material;
 }

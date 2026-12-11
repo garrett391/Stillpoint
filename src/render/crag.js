@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { makeNoise2D, fbm, mulberry32, clamp, isTouchDevice } from '../core/util.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTexture, gritNormal } from './textures.js';
-import { conifer, needleNormal, grassDetail, meadowDetail, tuftTexture, tuftGeometry } from './foliage.js';
+import { conifer, needleNormal, grassDetail, meadowDetail, tuftTexture, tuftGeometry, addSway, windTime } from './foliage.js';
 
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -181,7 +181,7 @@ export function buildCrag(wall) {
   {
     const rnd = mulberry32(88);
     const count = isTouchDevice() ? 1400 : 2800;
-    const tufts = new THREE.InstancedMesh(tuftGeometry(), std({ map: tuftTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1 }), count);
+    const tufts = new THREE.InstancedMesh(tuftGeometry(), addSway(std({ map: tuftTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1 }), { amp: 0.22, freq: 1.9, bend: 1.6 }), count);
     const tuftCols = ['#a1a573', '#929b66', '#b1ab82', '#bdb38e', '#878f5c'].map((h) => new THREE.Color(h));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), cc = new THREE.Color();
     let n = 0;
@@ -301,7 +301,7 @@ export function buildCrag(wall) {
   const nearGeo = conifer({ tiers: 11, radial: 22, seed: 5 });
   const needles = needleNormal().clone();
   needles.repeat.set(3, 2); needles.needsUpdate = true;
-  const nearMat = std({ vertexColors: true, normalMap: needles, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.92, side: THREE.DoubleSide });
+  const nearMat = addSway(std({ vertexColors: true, normalMap: needles, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.92, side: THREE.DoubleSide }), { amp: 0.022, freq: 0.9, bend: 2.2 });
   const placeTrees = (list, cast, geo = treeGeo, mat = treeMat, bright = 1) => {
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
@@ -429,6 +429,7 @@ export function buildCrag(wall) {
   }
 
   function update(dt, t) {
+    windTime.value = t;
     for (const cl of clouds) {
       cl.a += cl.sp * dt * 0.02;
       cl.s.position.x = Math.cos(cl.a) * 2600;
