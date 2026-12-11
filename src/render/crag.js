@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { makeNoise2D, fbm, mulberry32, clamp, isTouchDevice } from '../core/util.js';
 import { canvasTexture, gritNormal } from './textures.js';
+import { conifer, needleNormal, grassDetail, meadowDetail, tuftTexture, tuftGeometry } from './foliage.js';
 
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -101,7 +102,7 @@ export function buildCrag(wall) {
 
   // rock mass behind the face (the tower the face belongs to)
   const rockMat = std({ vertexColors: true, flatShading: true });
-  const rockBlob = (cx, cy, cz, sx, sy, sz, seed, detail = 3) => {
+  const rockBlob = (cx, cy, cz, sx, sy, sz, seed, detail = 3, mat = rockMat) => {
     const g = new THREE.IcosahedronGeometry(1, detail);
     const p = g.attributes.position;
     const n = makeNoise2D(seed);
@@ -117,7 +118,7 @@ export function buildCrag(wall) {
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, rockMat);
+    const m = new THREE.Mesh(g, mat);
     m.castShadow = true; m.receiveShadow = true;
     group.add(m);
     return m;
@@ -125,11 +126,14 @@ export function buildCrag(wall) {
   rockBlob(9, -14, -12, 17, 27, 11, 5, 4);
   rockBlob(-6, -24, -14, 9, 24, 10, 6);
   rockBlob(25, -10, -8, 10, 20, 9, 7);
-  // boulders at the base
+  // boulders at the base: close to the camera, so rounder, with the face's grain
+  const boulderGrit = gritNormal(4, 2.2).clone();
+  boulderGrit.repeat.set(4, 2); boulderGrit.needsUpdate = true;
+  const boulderMat = std({ vertexColors: true, normalMap: boulderGrit, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.93 });
   const brnd = mulberry32(44);
   for (let i = 0; i < 9; i++) {
     const x = -4 + brnd() * 24, z = 2.5 + brnd() * 6, s = 0.3 + brnd() * 0.8;
-    rockBlob(x, s * 0.3, z, s * 1.3, s * 0.8, s, 50 + i, 2);
+    rockBlob(x, s * 0.3, z, s * 1.3, s * 0.8, s, 50 + i, 5, boulderMat);
   }
 
   // ------------------------------------------------ the ledge we stand on
@@ -159,9 +163,54 @@ export function buildCrag(wall) {
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, std({ vertexColors: true }));
+    const gd = grassDetail();
+    const map = gd.map.clone(), nrm = gd.normal.clone();
+    map.repeat.set(42 / 1.4, 24 / 1.4); nrm.repeat.copy(map.repeat);
+    map.needsUpdate = nrm.needsUpdate = true;
+    const m = new THREE.Mesh(g, std({ vertexColors: true, map, normalMap: nrm, normalScale: new THREE.Vector2(0.6, 0.6) }));
     m.receiveShadow = true;
     group.add(m);
+  }
+  // grass clumps and small stones on the ledge, thickest away from the foot of the wall
+  {
+    const rnd = mulberry32(88);
+    const count = isTouchDevice() ? 1400 : 2800;
+    const tufts = new THREE.InstancedMesh(tuftGeometry(), std({ map: tuftTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1 }), count);
+    const tuftCols = ['#a1a573', '#929b66', '#b1ab82', '#bdb38e', '#878f5c'].map((h) => new THREE.Color(h));
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), cc = new THREE.Color();
+    let n = 0;
+    for (let k = 0; k < count * 4 && n < count; k++) {
+      const x = -9 + rnd() * 31, z = 0.9 + Math.pow(rnd(), 0.8) * 12;
+      const y = groundH(x, z);
+      if (y < -0.7) continue;
+      if (z < 2 && rnd() < 0.7) continue; // the trodden strip at the foot of the wall
+      if (nC(x / 2.5, z / 2.5) > 0.55 && rnd() < 0.6) continue; // bare patches
+      const hgt = 0.09 + rnd() * 0.17;
+      q.setFromAxisAngle(v.set(0, 1, 0), rnd() * 6.28);
+      m4.compose(v.set(x, y - 0.02, z), q, sc.set(hgt * (0.9 + rnd() * 0.6), hgt, hgt * (0.9 + rnd() * 0.6)));
+      tufts.setMatrixAt(n, m4);
+      tufts.setColorAt(n, cc.copy(tuftCols[Math.floor(rnd() * tuftCols.length)]).multiplyScalar(0.85 + rnd() * 0.25));
+      n++;
+    }
+    tufts.count = n;
+    tufts.receiveShadow = true;
+    tufts.userData.noAO = true;
+    group.add(tufts);
+
+    const stoneCount = 260;
+    const stoneGeo = new THREE.IcosahedronGeometry(1, 1);
+    const stones = new THREE.InstancedMesh(stoneGeo, std({ normalMap: boulderGrit, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.95 }), stoneCount);
+    const stoneCols = ['#a39f97', '#8f8b84', '#b3ada3', '#7f7b74'].map((h) => new THREE.Color(h));
+    for (let i = 0; i < stoneCount; i++) {
+      const x = -8 + rnd() * 29, z = 0.8 + rnd() * 11, r = 0.02 + Math.pow(rnd(), 2.2) * 0.12;
+      q.setFromEuler(new THREE.Euler(rnd() * 3, rnd() * 3, rnd() * 3));
+      m4.compose(v.set(x, groundH(x, z) + r * 0.2, z), q, sc.set(r * (1 + rnd() * 0.6), r * 0.6, r));
+      stones.setMatrixAt(i, m4);
+      stones.setColorAt(i, cc.copy(stoneCols[i % stoneCols.length]));
+    }
+    stones.castShadow = true;
+    stones.receiveShadow = true;
+    group.add(stones);
   }
 
   // ------------------------------------------------ the valley
@@ -194,7 +243,10 @@ export function buildCrag(wall) {
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
-    group.add(new THREE.Mesh(g, std({ vertexColors: true })));
+    const map = meadowDetail().clone();
+    map.repeat.set(size / 40, size / 40);
+    map.needsUpdate = true;
+    group.add(new THREE.Mesh(g, std({ vertexColors: true, map })));
   }
   // lake
   {
@@ -238,15 +290,21 @@ export function buildCrag(wall) {
   })();
   const treeMat = std({ vertexColors: true, flatShading: true, roughness: 0.9 });
   const tints = ['#5b6745', '#66724c', '#4f5b3e', '#707b52', '#58653f'].map((h) => new THREE.Color(h));
-  const placeTrees = (list, cast) => {
-    const im = new THREE.InstancedMesh(treeGeo, treeMat, list.length);
+  const _tc = new THREE.Color();
+  // the trees near the ledge are seen up close: layered, ragged boughs with needles
+  const nearGeo = conifer({ tiers: 11, radial: 22, seed: 5 });
+  const needles = needleNormal().clone();
+  needles.repeat.set(3, 2); needles.needsUpdate = true;
+  const nearMat = std({ vertexColors: true, normalMap: needles, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.92, side: THREE.DoubleSide });
+  const placeTrees = (list, cast, geo = treeGeo, mat = treeMat, bright = 1) => {
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
     list.forEach((t, i) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.r);
       s.set(t.s * 0.9, t.s, t.s * 0.9);
       m4.compose(v.set(t.x, t.y, t.z), q, s);
       im.setMatrixAt(i, m4);
-      im.setColorAt(i, tints[i % tints.length]);
+      im.setColorAt(i, _tc.copy(tints[i % tints.length]).multiplyScalar(bright));
     });
     im.castShadow = cast;
     im.receiveShadow = true;
@@ -264,7 +322,6 @@ export function buildCrag(wall) {
     if (nA(x / 70, z / 70) > 0.45) continue; // clearings
     far.push({ x, y: y - 0.5, z, s: 9 + trnd() * 9, r: trnd() * 6 });
   }
-  placeTrees(far, false);
   const near = [];
   const nearSpots = [
     [-7.5, 4], [-9, 7], [-10.5, 2], [-8.2, -2], [-12, -5], [-6.8, 9.5], [21.5, 5], [23, 1.5], [24, 8], [19.5, 10.5],
@@ -282,7 +339,11 @@ export function buildCrag(wall) {
     const y = Math.min(valleyH(x, z), groundH(x, z));
     near.push({ x, y: y - 0.3, z, s: 6 + trnd() * 6, r: trnd() * 6 });
   }
-  placeTrees(near, true);
+  placeTrees(near, true, nearGeo, nearMat, 1.25);
+  // the forest: the nearer stretch of it in the same detail, the rest simple
+  const closeBy = (t) => Math.hypot(t.x - 6, t.z + 2) < 260;
+  placeTrees(far.filter(closeBy), false, nearGeo, nearMat, 1.2);
+  placeTrees(far.filter((t) => !closeBy(t)), false);
 
   // ------------------------------------------------ far ridges
   const ridge = (radius, base, amp, color, seed, a0 = -3.0, a1 = -0.05) => {

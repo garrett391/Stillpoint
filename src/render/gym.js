@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTexture, gritNormal, softNormal, weaveNormal, wood as woodTex, concrete } from './textures.js';
 import { mulberry32 } from '../core/util.js';
+import { indoorTree, barkNormal } from './foliage.js';
 
 // Wall panel tones: a quiet canvas for the holds.
 const TONES = ['#d8d2c8', '#cbc3b6', '#a7abaa', '#b9b2a8'];
@@ -254,26 +255,17 @@ export function buildGym(wall) {
   bench(7.4, 6.2, 2.4);
   bench(-9.6, 12.5, 2.4, Math.PI / 2);
 
-  // planters with slender indoor trees
-  const leafMats = ['#7d8a66', '#6c7a58', '#8b9773'].map((c) => std({ color: c, roughness: 0.85 }));
-  const soil = std({ color: '#4f463a', roughness: 1 });
-  const bark = std({ color: '#75634f', roughness: 0.95 });
+  // planters with indoor trees: a curving trunk, a few branches, real leaves
+  const leafTints = ['#5b7a40', '#4c6a36', '#6b8a4c', '#56713d', '#7a9558'].map((h) => new THREE.Color(h));
+  const soil = std({ color: '#4f463a', roughness: 1, normalMap: gritNormal(9, 2.4), normalScale: new THREE.Vector2(0.8, 0.8) });
+  const barkTex = barkNormal(5).clone();
+  barkTex.repeat.set(1, 3); barkTex.needsUpdate = true;
+  const bark = std({ color: '#7a6a58', roughness: 0.95, normalMap: barkTex, normalScale: new THREE.Vector2(1.1, 1.1) });
   const planter = (x, z, s = 1, seed = 1) => {
     add(box(1.0 * s, 0.6, 1.0 * s), timber, x, 0.3, z, { cast: true });
     add(new THREE.BoxGeometry(0.9 * s, 0.03, 0.9 * s), soil, x, 0.595, z);
     const rnd = mulberry32(seed * 977);
-    const H = 3.1 + rnd() * 1.2;
-    const lean = (rnd() - 0.5) * 0.12;
-    const trunk = add(new THREE.CylinderGeometry(0.025, 0.05, H, 7), bark, x + lean * H * 0.5, 0.6 + H / 2, z, { cast: true });
-    trunk.rotation.z = -lean;
-    for (let i = 0; i < 70; i++) {
-      const t = 0.45 + rnd() * 0.6;
-      const spread = 0.2 + (1 - Math.abs(t - 0.75) * 1.6) * 0.7;
-      const a = rnd() * Math.PI * 2, r = spread * Math.sqrt(rnd());
-      const m = add(new THREE.IcosahedronGeometry(0.07 + rnd() * 0.1, 1), leafMats[i % 3], x + lean * H * t + Math.cos(a) * r, 0.6 + H * t, z + Math.sin(a) * r, { cast: true });
-      m.scale.set(1, 0.55 + rnd() * 0.25, 1);
-      m.rotation.set(rnd(), rnd() * 3, rnd());
-    }
+    group.add(indoorTree({ x, y0: 0.6, z, height: 3.0 + rnd() * 1.1, seed, barkMat: bark, leafTints }));
   };
   planter(-9.9, 4.3, 1, 1);
   planter(-9.9, 9.2, 1.1, 2);
