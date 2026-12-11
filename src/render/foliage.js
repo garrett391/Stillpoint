@@ -339,3 +339,148 @@ export function tuftGeometry() {
   g.setIndex(idx);
   return g;
 }
+
+// ------------------------------------------------------------------ desert plants
+// A juniper sprig: a short stem with scaly side shoots, pale for tinting.
+export const sprigTexture = () => memo('sprig', () => canvasTexture(128, 256, (ctx, w, h) => {
+  ctx.clearRect(0, 0, w, h);
+  const rnd = mulberry32(53);
+  const shoot = (x0, y0, x1, y1, width) => {
+    const n = Math.max(3, Math.round(Math.hypot(x1 - x0, y1 - y0) / 7));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+      const r = width * (1 - t * 0.55);
+      const v = 185 + rnd() * 70;
+      ctx.fillStyle = `rgb(${v},${v},${v * 0.95})`;
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 1.5, Math.atan2(y1 - y0, x1 - x0) + Math.PI / 2, 0, Math.PI * 2); ctx.fill();
+    }
+  };
+  const cx = w / 2;
+  shoot(cx, h * 0.98, cx + 4, h * 0.04, 9);
+  for (let i = 0; i < 9; i++) {
+    const y = h * (0.85 - i * 0.085), s = i % 2 ? 1 : -1, len = w * (0.32 - i * 0.018);
+    shoot(cx + 2, y, cx + s * len, y - h * 0.08, 6.5);
+  }
+}, { repeat: false }));
+
+// Sagebrush: a fan of narrow silvery leaves.
+export const sageTexture = () => memo('sage', () => canvasTexture(128, 128, (ctx, w, h) => {
+  ctx.clearRect(0, 0, w, h);
+  const rnd = mulberry32(61);
+  for (let i = 0; i < 34; i++) {
+    const a = -Math.PI / 2 + (rnd() - 0.5) * 2.2, l = h * (0.35 + rnd() * 0.55);
+    const x0 = w / 2 + (rnd() - 0.5) * 10, y0 = h;
+    const x1 = x0 + Math.cos(a) * l, y1 = y0 + Math.sin(a) * l;
+    const v = 190 + rnd() * 65;
+    ctx.strokeStyle = `rgb(${v},${v},${v * 0.93})`;
+    ctx.lineWidth = 2.2 + rnd() * 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2 + (rnd() - 0.5) * 12, (y0 + y1) / 2, x1, y1); ctx.stroke();
+  }
+}, { repeat: false }));
+
+// Sand on the ledge: fine grain, a few darker grits, faint wind ripples.
+export const sandDetail = () => memo('sandDetail', () => {
+  const n = makeNoise2D(29), rnd = mulberry32(29);
+  const map = canvasTexture(256, 256, (ctx, w, h) => {
+    const img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = (y * w + x) * 4;
+      const t = fbm(n, x / 22, y / 22, 3) * 0.5 + 0.5;
+      const v = 218 + t * 28 + (rnd() - 0.5) * 14;
+      img.data[k] = v; img.data[k + 1] = v - 3; img.data[k + 2] = v - 9; img.data[k + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    for (let i = 0; i < 900; i++) {
+      const x = rnd() * w, y = rnd() * h, r = 0.6 + rnd() * 1.4;
+      ctx.fillStyle = rnd() < 0.7 ? `rgba(120,70,45,${0.2 + rnd() * 0.3})` : `rgba(255,245,230,${0.3 + rnd() * 0.3})`;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }, { repeat: true });
+  // ripples run across the wind: a gentle sine broken up by noise
+  const normal = normalFromHeight(128, (u, v) => 0.3 * Math.sin((v * 6 + 0.5 * n(u * 3, v * 3)) * Math.PI * 2) + 0.12 * n(u * 40, v * 40), 1.2);
+  return { map, normal };
+});
+
+// A gnarled desert juniper, 1 unit tall at the origin: a twisting trunk that
+// forks low, and sprig positions clustered at the branch ends (for the caller
+// to fill with sprig cards). Returns { wood: BufferGeometry, sprigs: [{ p, out, size }] }.
+export function juniper(seed = 1) {
+  const rnd = mulberry32(seed * 4049);
+  const tubes = [], sprigs = [];
+  const v = (x, y, z) => new THREE.Vector3(x, y, z);
+  const limb = (from, dir, len, r0, depth) => {
+    const pts = [from.clone()];
+    const d = dir.clone().normalize();
+    let p = from.clone();
+    for (let i = 1; i <= 4; i++) {
+      d.x += (rnd() - 0.5) * 0.7; d.z += (rnd() - 0.5) * 0.7; d.y += 0.15; d.normalize();
+      p = p.clone().addScaledVector(d, len / 4);
+      pts.push(p);
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    tubes.push(taperedTube(curve, 10, 6, (t) => r0 * (1 - t * 0.65)));
+    if (depth < 2) {
+      const forks = depth === 0 ? 3 : 2;
+      for (let f = 0; f < forks; f++) {
+        const t = 0.45 + rnd() * 0.5, at = curve.getPointAt(t);
+        const a = rnd() * Math.PI * 2;
+        limb(at, v(Math.cos(a), 0.6 + rnd() * 0.6, Math.sin(a)), len * (0.55 + rnd() * 0.2), r0 * 0.6, depth + 1);
+      }
+    }
+    // foliage: dense clumps along the outer part of each limb
+    if (depth >= 1) {
+      const n = depth === 1 ? 50 : 85;
+      for (let k = 0; k < n; k++) {
+        const t = 0.35 + rnd() * 0.65, at = curve.getPointAt(t);
+        const off = v((rnd() - 0.5), (rnd() - 0.3) * 0.8, (rnd() - 0.5)).multiplyScalar(0.2);
+        const p = at.add(off);
+        sprigs.push({ p, out: v(p.x + (rnd() - 0.5) * 0.4, Math.max(0.1, p.y - 0.3) + (rnd() - 0.3) * 0.6, p.z + (rnd() - 0.5) * 0.4).normalize(), size: 0.1 + rnd() * 0.08, w: 0.75 });
+      }
+    }
+  };
+  limb(v(0, 0, 0), v((rnd() - 0.5) * 0.5, 1, (rnd() - 0.5) * 0.5), 0.55, 0.06, 0);
+  const merged = tubes.length > 1 ? mergeTubes(tubes) : tubes[0];
+  return { wood: merged, sprigs };
+}
+
+function mergeTubes(list) {
+  const pos = [], nor = [], uv = [], idx = [];
+  let off = 0;
+  for (const g of list) {
+    pos.push(...g.attributes.position.array);
+    nor.push(...g.attributes.normal.array);
+    uv.push(...g.attributes.uv.array);
+    for (const i of g.index.array) idx.push(i + off);
+    off += g.attributes.position.count;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+// Many foliage cards (sprigs, sage leaves) in one draw: each { p, out, size, color },
+// the card's base at p, leaning along `out`.
+export function foliageCards(texture, list, { roughness = 0.85 } = {}) {
+  const mat = new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.45, side: THREE.DoubleSide, roughness, metalness: 0 });
+  const im = new THREE.InstancedMesh(leafGeometry(), mat, list.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), s = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0), axis = new THREE.Vector3();
+  const rnd = mulberry32(list.length);
+  list.forEach((c, i) => {
+    q.setFromUnitVectors(up, c.out);
+    q2.setFromAxisAngle(axis.set(0, 1, 0), rnd() * 6.28);
+    q.multiply(q2);
+    s.set(c.size * (c.w || 0.6), c.size, c.size);
+    m4.compose(c.p, q, s);
+    im.setMatrixAt(i, m4);
+    im.setColorAt(i, c.color);
+  });
+  im.castShadow = true;
+  im.receiveShadow = true;
+  im.userData.noAO = true;
+  return im;
+}

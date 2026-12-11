@@ -2,6 +2,7 @@
 // morning haze. Everything is generated; nothing is loaded.
 import * as THREE from 'three';
 import { makeNoise2D, fbm, mulberry32, clamp, isTouchDevice } from '../core/util.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTexture, gritNormal } from './textures.js';
 import { conifer, needleNormal, grassDetail, meadowDetail, tuftTexture, tuftGeometry } from './foliage.js';
 
@@ -103,7 +104,9 @@ export function buildCrag(wall) {
   // rock mass behind the face (the tower the face belongs to)
   const rockMat = std({ vertexColors: true, flatShading: true });
   const rockBlob = (cx, cy, cz, sx, sy, sz, seed, detail = 3, mat = rockMat) => {
-    const g = new THREE.IcosahedronGeometry(1, detail);
+    let g = new THREE.IcosahedronGeometry(1, detail);
+    g.deleteAttribute('normal'); g.deleteAttribute('uv');
+    g = mergeVertices(g); // shared corners, so smooth-shaded materials shade smoothly
     const p = g.attributes.position;
     const n = makeNoise2D(seed);
     const col = new Float32Array(p.count * 3);
@@ -117,6 +120,9 @@ export function buildCrag(wall) {
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const uvA = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { uvA[i * 2] = (p.getX(i) + p.getZ(i)) / 1.5; uvA[i * 2 + 1] = p.getY(i) / 1.5; }
+    g.setAttribute('uv', new THREE.BufferAttribute(uvA, 2));
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, mat);
     m.castShadow = true; m.receiveShadow = true;
@@ -128,12 +134,12 @@ export function buildCrag(wall) {
   rockBlob(25, -10, -8, 10, 20, 9, 7);
   // boulders at the base: close to the camera, so rounder, with the face's grain
   const boulderGrit = gritNormal(4, 2.2).clone();
-  boulderGrit.repeat.set(4, 2); boulderGrit.needsUpdate = true;
+  boulderGrit.repeat.set(1, 1); boulderGrit.needsUpdate = true;
   const boulderMat = std({ vertexColors: true, normalMap: boulderGrit, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.93 });
   const brnd = mulberry32(44);
   for (let i = 0; i < 9; i++) {
     const x = -4 + brnd() * 24, z = 2.5 + brnd() * 6, s = 0.3 + brnd() * 0.8;
-    rockBlob(x, s * 0.3, z, s * 1.3, s * 0.8, s, 50 + i, 5, boulderMat);
+    rockBlob(x, s * 0.3, z, s * 1.3, s * 0.8, s, 50 + i, 8, boulderMat);
   }
 
   // ------------------------------------------------ the ledge we stand on

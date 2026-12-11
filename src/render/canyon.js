@@ -4,7 +4,9 @@
 // opposite the sun. Everything is generated; nothing is loaded.
 import * as THREE from 'three';
 import { makeNoise2D, fbm, mulberry32, clamp, isTouchDevice } from '../core/util.js';
-import { canvasTexture, gritNormal } from './textures.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { canvasTexture, gritNormal, normalFromHeight } from './textures.js';
+import { juniper, sprigTexture, sageTexture, sandDetail, foliageCards, barkNormal } from './foliage.js';
 
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const coarse = isTouchDevice;
@@ -118,12 +120,44 @@ export function buildCanyon(wall) {
 
   // ------------------------------------------------ rock masses, banded like the face
   const strata = (y, seed, out) => {
-    const k = Math.floor((y + 0.6 * nA(y * 0.3, seed)) / 1.15);
+    const k = Math.floor(y / 1.15 + 0.08 * nA(y * 0.3, seed));
     return out.copy(SAND[((k % SAND.length) + SAND.length) % SAND.length]);
   };
-  const rockMat = std({ vertexColors: true, flatShading: true });
+  // Smooth-shaded, layered like the face: a tile 2.3 m square holds two
+  // 1.15 m beds, each with a recessed parting at its base, faint
+  // cross-bedding and grain. UVs follow the rock round (u) and up (v).
+  const BED_TILE = 2.3;
+  const strataMap = canvasTexture(256, 256, (ctx, w, h) => {
+    const r = mulberry32(83);
+    ctx.fillStyle = '#ece4da'; ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y++) {
+      const f = (y / h * 2) % 1;
+      const v = 1 - 0.07 * Math.sin(f * Math.PI * 2 + 1) - 0.32 * Math.max(0, 1 - f / 0.05) - 0.12 * Math.max(0, (f - 0.93) / 0.07);
+      ctx.fillStyle = `rgba(90,60,40,${Math.max(0, 1 - v)})`;
+      ctx.fillRect(0, y, w, 1);
+    }
+    // cross-bedding: faint diagonal laminae inside each bed
+    ctx.lineWidth = 1;
+    for (let b = 0; b < 2; b++) for (let i = 0; i < 16; i++) {
+      const y0 = b * h / 2 + 10 + r() * (h / 2 - 20), x0 = r() * w, len = 40 + r() * 90, dy = (r() - 0.5) * 18;
+      ctx.strokeStyle = `rgba(110,70,45,${0.06 + r() * 0.08})`;
+      for (const dx of [0, -w, w]) { ctx.beginPath(); ctx.moveTo(x0 + dx, y0); ctx.lineTo(x0 + dx + len, y0 + dy); ctx.stroke(); }
+    }
+    for (let i = 0; i < 1600; i++) {
+      ctx.fillStyle = r() < 0.6 ? `rgba(110,65,40,${0.1 + r() * 0.15})` : `rgba(255,248,235,${0.15 + r() * 0.2})`;
+      ctx.fillRect(r() * w, r() * h, 1 + r(), 1 + r());
+    }
+  }, { repeat: true });
+  const strataNormal = normalFromHeight(256, (u, v) => {
+    const f = (v * 2) % 1;
+    const groove = Math.max(0, 1 - f / 0.05) * 0.9 + Math.max(0, (f - 0.95) / 0.05) * 0.4;
+    return -groove + 0.07 * Math.sin(f * Math.PI * 2);
+  }, 4);
+  const rockMat = std({ vertexColors: true, map: strataMap, normalMap: strataNormal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.95 });
   const rockBlob = (cx, cy, cz, sx, sy, sz, seed, detail = 3, flatTop = 0) => {
-    const g = new THREE.IcosahedronGeometry(1, detail);
+    let g = new THREE.IcosahedronGeometry(1, detail);
+    g.deleteAttribute('normal'); g.deleteAttribute('uv');
+    g = mergeVertices(g); // shared corners, so the shading is smooth
     const p = g.attributes.position;
     const n = makeNoise2D(seed);
     const col = new Float32Array(p.count * 3);
@@ -139,6 +173,9 @@ export function buildCanyon(wall) {
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const uvA = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { uvA[i * 2] = (p.getX(i) + p.getZ(i)) / BED_TILE; uvA[i * 2 + 1] = p.getY(i) / BED_TILE; }
+    g.setAttribute('uv', new THREE.BufferAttribute(uvA, 2));
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, rockMat);
     m.castShadow = true; m.receiveShadow = true;
@@ -147,17 +184,17 @@ export function buildCanyon(wall) {
   };
   // the mass the face belongs to: it has to stand taller than the face and
   // reach past its left edge, so the face's rolled-back rims stay hidden
-  rockBlob(8, -14, -12, 18.5, 28.5, 11.5, 5, 4);
-  rockBlob(-4, -11, -15, 10, 25, 10, 9);
-  rockBlob(-5.8, -8, -9, 4.6, 21, 7.5, 10, 4); // the corner beyond the arete
-  rockBlob(-7, -24, -15, 9, 25, 10, 6);
-  rockBlob(26, -9, -7, 11, 21, 10, 7, 3, 0.2);
-  rockBlob(31, -10, 9, 8, 19, 11, 8);
+  rockBlob(8, -14, -12, 18.5, 28.5, 11.5, 5, 22);
+  rockBlob(-4, -11, -15, 10, 25, 10, 9, 16);
+  rockBlob(-5.8, -8, -9, 4.6, 21, 7.5, 10, 22); // the corner beyond the arete
+  rockBlob(-7, -24, -15, 9, 25, 10, 6, 14);
+  rockBlob(26, -9, -7, 11, 21, 10, 7, 16, 0.2);
+  rockBlob(31, -10, 9, 8, 19, 11, 8, 14);
   // blocks fallen from the wall, half-buried in sand
   const brnd = mulberry32(48);
   for (let i = 0; i < 8; i++) {
     const x = -3 + brnd() * 23, z = 2.6 + brnd() * 6, s = 0.3 + brnd() * 0.75;
-    rockBlob(x, s * 0.25, z, s * 1.4, s * 0.7, s * 1.1, 60 + i, 3, 0.3);
+    rockBlob(x, s * 0.25, z, s * 1.4, s * 0.7, s * 1.1, 60 + i, 7, 0.3);
   }
 
   // ------------------------------------------------ the ledge we stand on
@@ -186,9 +223,31 @@ export function buildCanyon(wall) {
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, std({ vertexColors: true }));
+    const sd = sandDetail();
+    const map = sd.map.clone(), nrm = sd.normal.clone();
+    map.repeat.set(42 / 1.6, 24 / 1.6); nrm.repeat.copy(map.repeat);
+    map.needsUpdate = nrm.needsUpdate = true;
+    const m = new THREE.Mesh(g, std({ vertexColors: true, map, normalMap: nrm, normalScale: new THREE.Vector2(0.3, 0.3) }));
     m.receiveShadow = true;
     group.add(m);
+  }
+  // small stones and grit scattered on the sand
+  {
+    const rnd = mulberry32(57);
+    const count = 240;
+    const stones = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), std({ normalMap: holdGrit, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.95 }), count);
+    const cols = ['#b9845e', '#a8704c', '#caa07a', '#9b6447'].map((h) => new THREE.Color(h));
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3();
+    for (let i = 0; i < count; i++) {
+      const x = -6 + rnd() * 28, z = 1 + rnd() * 9, r = 0.015 + Math.pow(rnd(), 2.6) * 0.08;
+      q.setFromEuler(new THREE.Euler(rnd() * 3, rnd() * 3, rnd() * 3));
+      m4.compose(v.set(x, groundH(x, z) - r * 0.1, z), q, sc.set(r * (1 + rnd() * 0.8), r * 0.4, r * (0.8 + rnd() * 0.5)));
+      stones.setMatrixAt(i, m4);
+      stones.setColorAt(i, cols[i % cols.length]);
+    }
+    stones.castShadow = true;
+    stones.receiveShadow = true;
+    group.add(stones);
   }
 
   // ------------------------------------------------ the desert below
@@ -263,61 +322,9 @@ export function buildCanyon(wall) {
   }
 
   // ------------------------------------------------ junipers and sage
-  const blobGeo = (parts, seed) => {
-    const r = mulberry32(seed);
-    const pos = [], colA = [];
-    const cc = new THREE.Color();
-    for (const [gg, hex] of parts) {
-      const ng = gg.index ? gg.toNonIndexed() : gg;
-      const pp = ng.attributes.position;
-      cc.set(hex);
-      for (let i = 0; i < pp.count; i++) {
-        pos.push(pp.getX(i), pp.getY(i), pp.getZ(i));
-        const shade = 0.85 + 0.2 * r();
-        colA.push(cc.r * shade, cc.g * shade, cc.b * shade);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
-    g.computeVertexNormals();
-    return g;
-  };
-  const juniperGeo = (() => {
-    const parts = [];
-    const trunk = new THREE.CylinderGeometry(0.035, 0.08, 0.55, 5);
-    trunk.rotateZ(0.25); trunk.translate(0.05, 0.27, 0);
-    parts.push([trunk, '#6b5440']);
-    const r = mulberry32(5);
-    for (let i = 0; i < 6; i++) {
-      const b = new THREE.IcosahedronGeometry(0.2 + r() * 0.16, 0);
-      b.scale(1, 0.8, 1);
-      b.translate((r() - 0.5) * 0.5, 0.45 + r() * 0.45, (r() - 0.5) * 0.4);
-      parts.push([b, '#ffffff']);
-    }
-    return blobGeo(parts, 3);
-  })();
-  const sageGeo = (() => {
-    const b = new THREE.IcosahedronGeometry(0.5, 1);
-    b.scale(1, 0.62, 1); b.translate(0, 0.18, 0);
-    return blobGeo([[b, '#ffffff']], 4);
-  })();
-  const plantMat = std({ vertexColors: true, flatShading: true, roughness: 0.92 });
-  const place = (geo, list, tints, cast) => {
-    const im = new THREE.InstancedMesh(geo, plantMat, list.length);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    list.forEach((t, i) => {
-      q.setFromAxisAngle(up, t.r);
-      s.set(t.s * (t.w || 1), t.s, t.s * (t.w || 1));
-      m4.compose(v.set(t.x, t.y, t.z), q, s);
-      im.setMatrixAt(i, m4);
-      im.setColorAt(i, tints[i % tints.length]);
-    });
-    im.castShadow = cast;
-    im.receiveShadow = true;
-    group.add(im);
-  };
-  const greens = ['#56603f', '#4c5638', '#5f6a45', '#515b3b'].map((h) => new THREE.Color(h));
+  // a low rounded shrub, smooth-shaded (the basin's scrub, seen from far above)
+  const scrubGeo = new THREE.IcosahedronGeometry(0.5, 2);
+  scrubGeo.scale(1, 0.62, 1); scrubGeo.translate(0, 0.18, 0);
   const sages = ['#959a78', '#8a9070', '#a1a382', '#878c6c'].map((h) => new THREE.Color(h));
   const prnd = mulberry32(73);
   const junipers = [];
@@ -332,7 +339,37 @@ export function buildCanyon(wall) {
     const x = -14 - prnd() * 60, z = -20 + prnd() * 50;
     junipers.push({ x, y: Math.min(valleyH(x, z), groundH(x, z)) - 0.2, z, s: 2.5 + prnd() * 2.5, r: prnd() * 6 });
   }
-  place(juniperGeo, junipers, greens, true);
+  // junipers: gnarled wood, and dense sprigs at the ends of the limbs
+  {
+    const variants = [1, 2, 3].map((sd) => juniper(sd));
+    const barkTex = barkNormal(7).clone();
+    barkTex.repeat.set(1, 2); barkTex.needsUpdate = true;
+    const woodMat = std({ color: '#9a8a78', roughness: 0.95, normalMap: barkTex, normalScale: new THREE.Vector2(0.8, 0.8) });
+    const cards = [];
+    const jt = ['#5d6a4a', '#55634a', '#64704e', '#4f5d45', '#6a7553'].map((h) => new THREE.Color(h));
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const jr = mulberry32(19);
+    variants.forEach((vv, k) => {
+      const list = junipers.filter((_, i) => i % 3 === k);
+      const im = new THREE.InstancedMesh(vv.wood, woodMat, list.length);
+      list.forEach((t, i) => {
+        q.setFromAxisAngle(up, t.r);
+        m4.compose(pos.set(t.x, t.y, t.z), q, sc.set(t.s, t.s, t.s));
+        im.setMatrixAt(i, m4);
+        for (const sp of vv.sprigs) {
+          cards.push({
+            p: sp.p.clone().applyMatrix4(m4),
+            out: sp.out.clone().applyQuaternion(q),
+            size: sp.size * t.s,
+            color: jt[Math.floor(jr() * jt.length)].clone().multiplyScalar(0.85 + jr() * 0.3),
+          });
+        }
+      });
+      im.castShadow = true; im.receiveShadow = true;
+      group.add(im);
+    });
+    group.add(foliageCards(sprigTexture(), cards));
+  }
   const sage = [];
   for (let k = 0; k < 400 && sage.length < 70; k++) {
     const x = -6 + prnd() * 28, z = 2.2 + prnd() * 7.5;
@@ -341,7 +378,27 @@ export function buildCanyon(wall) {
     if (y < -0.4) continue;
     sage.push({ x, y: y - 0.05, z, s: 0.35 + prnd() * 0.5, w: 1 + prnd() * 0.4, r: prnd() * 6 });
   }
-  place(sageGeo, sage, sages, true);
+  // sage: domes of narrow silvery leaves
+  {
+    const cards = [];
+    const sr = mulberry32(23);
+    const out = new THREE.Vector3();
+    for (const b of sage) {
+      const r = b.s * 0.55, n = Math.round(30 + b.s * 40);
+      for (let k = 0; k < n; k++) {
+        const a = sr() * Math.PI * 2, e = Math.acos(sr() * 0.85);
+        out.set(Math.sin(e) * Math.cos(a), Math.cos(e) * 0.8 + 0.2, Math.sin(e) * Math.sin(a)).normalize();
+        cards.push({
+          p: new THREE.Vector3(b.x + Math.cos(a) * r * 0.35 * sr(), b.y + 0.02, b.z + Math.sin(a) * r * 0.35 * sr()),
+          out: out.clone(),
+          size: r * (0.7 + sr() * 0.6),
+          w: 1,
+          color: sages[Math.floor(sr() * sages.length)].clone().multiplyScalar(1.05 + sr() * 0.2),
+        });
+      }
+    }
+    group.add(foliageCards(sageTexture(), cards, { roughness: 0.75 }));
+  }
   // scrub on the basin floor, too far away to be more than dots
   const far = [];
   for (let k = 0; k < 5000 && far.length < (coarse() ? 600 : 1000); k++) {
@@ -350,9 +407,22 @@ export function buildCanyon(wall) {
     const y = valleyH(x, z);
     if (y > 40) continue;
     if (nA(x / 60, z / 60) > 0.2) continue;
-    far.push({ x, y: y - 0.5, z, s: 5 + prnd() * 6, w: 1.3, r: prnd() * 6 });
+    far.push({ x, y: y - 0.8, z, s: 4 + prnd() * 5, w: 1.5, r: prnd() * 6 });
   }
-  place(sageGeo, far, greens, false);
+  {
+    const scrubMat = std({ roughness: 1 });
+    const scrubTints = ['#8f8a68', '#86835f', '#9a9270', '#7f7d5c'].map((h) => new THREE.Color(h));
+    const im = new THREE.InstancedMesh(scrubGeo, scrubMat, far.length);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    far.forEach((t, i) => {
+      q.setFromAxisAngle(up, t.r);
+      m4.compose(v.set(t.x, t.y, t.z), q, sc.set(t.s * t.w, t.s * 0.6, t.s * t.w));
+      im.setMatrixAt(i, m4);
+      im.setColorAt(i, scrubTints[i % scrubTints.length]);
+    });
+    im.receiveShadow = true;
+    group.add(im);
+  }
 
   // ------------------------------------------------ far plateaus
   // silhouettes in the haze: flat rims, sheer sides
