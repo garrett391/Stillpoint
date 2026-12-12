@@ -2,3 +2,4 @@ node_modules/
 tools/preview/*.bundle.js
 *.map
 .DS_Store
+tools/trailer/out/
