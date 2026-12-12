@@ -149,7 +149,15 @@ export class UI {
       this.leaveT = setTimeout(() => t.classList.add('hidden'), 900);
     }
   }
-  hud(on) { $('hud').classList.toggle('hidden', !on); this.fitTitle(); }
+  hud(on) {
+    const h = $('hud');
+    // a button keeping focus inside a hidden HUD would be lost to screen readers
+    if (!on && h.contains(document.activeElement)) document.activeElement.blur();
+    h.classList.toggle('hidden', !on);
+    // hidden from screen readers only while it's hidden on screen
+    h.setAttribute('aria-hidden', String(!on));
+    this.fitTitle();
+  }
   // earbuds: available (there are songs), in, and what's playing
   setPods({ available, on, playing, title }) {
     const b = $('podsBtn');
