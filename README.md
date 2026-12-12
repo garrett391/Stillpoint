@@ -4,7 +4,7 @@ A quiet climbing game about presence. Tap a hold, feel the weight settle, solve 
 
 **▶ Play free in your browser:** https://garrett391.github.io/Stillpoint/
 
-**Trailer** (Chroma Awards Season 2 submission video, Game Division): https://youtu.be/PBlnoi762sw
+**Trailer** (Chroma Awards Season 2 submission video, Game Division): https://youtu.be/PBInoi762sw
 
 Built with three.js. Almost everything you see and hear is generated in code: the climbers, the gym, the granite slab above the lake, the sandstone canyon, the painted landscape on the start page, the holds, the chalk, the room tone and the background music. The exceptions are the climber's voice, a handful of short recorded clips in `audio/` (a sound when they fall, and now and then a small effort sound on a hard move), and any songs you add to `music/` for the earbuds.
 
